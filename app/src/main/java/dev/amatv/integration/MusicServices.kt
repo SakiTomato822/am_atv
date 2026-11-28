@@ -394,9 +394,19 @@ class MusicServices(context: Context) : RecommendationProvider, dev.amatv.core.L
     }
     // Station streams are never seekable; MusicKitBridge also ignores live seeks.
     override fun seekTo(positionMs: Long) { if (!stationEngineActive) bridge.seekTo(positionMs) }
-    override fun skipToNext() { if (stationEngineActive) stationEngine?.skipToNext() else bridge.skipToNext() }
-    override fun skipToPrevious() { if (!stationEngineActive) bridge.skipToPrevious() }
-    fun skipToQueueItem(queueId: Long) = bridge.skipToQueueItem(queueId)
+    override fun skipToNext() {
+        flymeMediaSource?.trackChangeRequested()
+        if (stationEngineActive) stationEngine?.skipToNext() else bridge.skipToNext()
+    }
+    override fun skipToPrevious() {
+        if (stationEngineActive) return
+        flymeMediaSource?.trackChangeRequested()
+        bridge.skipToPrevious()
+    }
+    fun skipToQueueItem(queueId: Long) {
+        flymeMediaSource?.trackChangeRequested()
+        bridge.skipToQueueItem(queueId)
+    }
     /** Gapless preloading of the app's next song; stations manage their own queue. */
     override fun setLookahead(next: Track?, transition: GaplessTransition?) {
         if (!stationEngineActive) bridge.setLookahead(next, transition)

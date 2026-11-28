@@ -188,8 +188,18 @@ internal class FlymeMediaSource(
                     val focusedPackage = data.readString()
                     if (!focusedPackage.isNullOrBlank() && focusedPackage != context.packageName &&
                         snapshot?.isPlaying == true) {
-                        Log.i("AMATV-Pause", "source=mediacenter-focus-moved package=$focusedPackage")
-                        dispatch { pause() }
+                        if (focusedPackage == CARPLAY_PACKAGE) {
+                            // The CarPlay box takes MediaCenter focus for parking-sensor beeps and
+                            // other phone prompts. Real CarPlay audio takes Android audio focus,
+                            // which pauses the player on its own; so keep playing and take the
+                            // card back once the prompt is over.
+                            Log.i("AMATV-Pause", "source=mediacenter-focus-moved package=$focusedPackage ignored")
+                            worker.removeCallbacks(reclaimFocus)
+                            worker.postDelayed(reclaimFocus, CARPLAY_RECLAIM_MS)
+                        } else {
+                            Log.i("AMATV-Pause", "source=mediacenter-focus-moved package=$focusedPackage")
+                            dispatch { pause() }
+                        }
                     }
                 }
                 33, 34, 35 -> Unit // unsupported void notifications
@@ -246,6 +256,22 @@ internal class FlymeMediaSource(
     }
 
     fun playbackPaused() = worker.post { wantsPlay = false }
+
+    private val reclaimFocus = Runnable {
+        if (!released && snapshot?.isPlaying == true) safely {
+            if (requestFocus()) snapshot?.let(::publishOnWorker)
+        }
+    }
+
+    /**
+     * A skip or queue pick from the user. MediaCenter forwards metadata only for its focused
+     * source, so a paused skip after another source took focus would leave the card stale.
+     */
+    fun trackChangeRequested() = worker.post {
+        if (!released) safely {
+            if (requestFocus()) snapshot?.let(::publishOnWorker)
+        }
+    }
 
     fun publish(value: PlaybackSnapshot) {
         if (released) return
@@ -583,6 +609,8 @@ internal class FlymeMediaSource(
     companion object {
         private const val TAG = "AM-FlymeMedia"
         internal const val ONLINE = 6
+        internal const val CARPLAY_PACKAGE = "com.ts.carplay.app"
+        private const val CARPLAY_RECLAIM_MS = 1_500L
         internal const val MEDIA_CENTER_VERSION_CODE = 26052922L
         internal const val POOL = "com.ecarx.sdk.openapi.IServicePool"
         internal const val MEDIA = "ecarx.xsf.mediacenter.IMediaCenterSvc"
