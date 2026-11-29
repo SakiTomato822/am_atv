@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,9 +51,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -61,6 +65,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -235,8 +240,23 @@ private fun FolioWelcomeScreenContent(
         introSkipped = skipped
         introFinished = true
     }
+    val introTimeline = if (introActive) rememberWelcomeInkTimeline() else null
+    val introElapsed = remember { mutableFloatStateOf(0f) }
+    val titleBounds = remember { mutableStateOf(Rect.Zero) }
+    val showWelcomeText by remember(introTimeline) {
+        derivedStateOf { introTimeline == null || !introTimeline.hasVisibleInk(introElapsed.floatValue) }
+    }
+    LaunchedEffect(introTimeline) {
+        if (introTimeline != null) {
+            val start = withFrameNanos { it }
+            do {
+                introElapsed.floatValue = withFrameNanos { (it - start) / 1_000_000f }
+            } while (introElapsed.floatValue < introTimeline.durationMs)
+            finishIntro(false)
+        }
+    }
     LaunchedEffect(canPlayIntro) {
-        if (!canPlayIntro) finishIntro(true)
+        if (!canPlayIntro) finishIntro(false)
     }
     val auraGatherScale = remember { Animatable(1f) }
     val ridgeGatherAlpha = remember { Animatable(FolioGatherMotion.WELCOME_RIDGE_BASE_ALPHA) }
@@ -313,6 +333,7 @@ private fun FolioWelcomeScreenContent(
     }
 
     fun navigateTo(targetPageId: WelcomePageId) {
+        if (targetPageId != currentPageId) introSkipped = false
         currentPageId = targetPageId
     }
 
@@ -456,17 +477,10 @@ private fun FolioWelcomeScreenContent(
         animationSpec = tween(if (lowPerformance) FolioGatherMotion.LOW_PERF_FADE_MS else 300),
         label = "welcome-chrome-alpha",
     )
-    val pageFadeAlpha by animateFloatAsState(
-        targetValue = if (introActive) 0f else 1f,
-        animationSpec = tween(if (introSkipped || !canPlayIntro) 0 else 300),
-        label = "welcome-ink-handoff",
-    )
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = overlayFadeAlpha.value }
-            .background(WelcomeWallBackground)
             .pointerInput(isClosing, introActive) {
                 if (isClosing || introActive) return@pointerInput
                 var velocityTracker = VelocityTracker()
@@ -517,261 +531,287 @@ private fun FolioWelcomeScreenContent(
         val isPhonePortrait = LocalFolioTierSpec.current.tier == FolioTier.Narrow || maxHeight > maxWidth
         val u = maxWidth / 100f
         val uPx = with(density) { u.toPx() }
+        val screenSize = IntSize(constraints.maxWidth, constraints.maxHeight)
 
-        val frostCapture = if (introActive) rememberWelcomeFrostCapture() else null
-        WelcomeCoverWall(
-            rows = demoContent.wallRows,
-            isPhonePortrait = isPhonePortrait,
-            pageId = currentPageId,
-            dragOffsetPx = effectiveDragPx,
-            animated = animated,
-            lowPerformance = lowPerformance,
-            frostCapture = frostCapture,
-        )
-        if (frostCapture != null) {
-            WelcomeAcrylic(capture = frostCapture, onFinished = ::finishIntro)
-            return@BoxWithConstraints
-        }
-
-        // Dark radial veil matching H5 `.veil` / `.phone .veil`
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = pageFadeAlpha }
-                .background(
-                    if (isPhonePortrait) {
-                        Brush.verticalGradient(
-                            0f to Color(0xFF08070A).copy(alpha = 0.25f),
-                            0.55f to Color(0xFF08070A).copy(alpha = 0.86f),
-                            1f to Color(0xFF08070A).copy(alpha = 0.97f),
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            0f to Color(0xFF08070A).copy(alpha = 0.92f),
-                            0.22f to Color(0xFF08070A).copy(alpha = 0.50f),
-                            1f to Color(0xFF08070A).copy(alpha = 0.88f),
-                        )
-                    },
-                ),
-        )
-
-        WelcomeRibbonLayer(
-            target = auraTarget,
-            motionEnabled = isWelcomeAuraMotionEnabled(animated, lowPerformance),
-            open = open,
-            dragOffsetPx = effectiveDragPx,
-            gatherScale = auraGatherScale.value,
-            ridgeAlpha = ridgeGatherAlpha.value,
-            modifier = Modifier.zIndex(2f).graphicsLayer { alpha = pageFadeAlpha },
-        )
-
-        // 2. Top chrome: Brand mark + Sound button + Skip button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = u * (if (isPhonePortrait) 5f else 3.6f),
-                    end = u * (if (isPhonePortrait) 5f else 3.6f),
-                    top = statusTop + u * (if (isPhonePortrait) 4.2f else 2.2f),
-                )
-                .graphicsLayer { alpha = chromeFadeAlpha * pageFadeAlpha }
-                .zIndex(6f),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.welcome_brand),
-                color = Color.White.copy(alpha = 0.82f),
-                fontFamily = LocalFolioFontFamily.current,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = if (isPhonePortrait) (u.value * 3.2f).sp else (u.value * 1.35f).sp,
+        if (introTimeline != null) {
+            WelcomeIntroGradient(
+                elapsed = { introElapsed.floatValue },
+                blobAlpha = introTimeline::blobAlphaAt,
+                modifier = Modifier.matchParentSize(),
             )
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = introTimeline?.revealAt(introElapsed.floatValue) ?: 1f }
+                .background(Color(0xFF08070A)),
+        ) {
+            WelcomeCoverWall(
+                rows = demoContent.wallRows,
+                isPhonePortrait = isPhonePortrait,
+                pageId = currentPageId,
+                dragOffsetPx = effectiveDragPx,
+                animated = animated,
+                lowPerformance = lowPerformance,
+            )
+
+            // Dark radial veil matching H5 `.veil` / `.phone .veil`
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (isPhonePortrait) {
+                            Brush.verticalGradient(
+                                0f to Color(0xFF08070A).copy(alpha = 0.25f),
+                                0.55f to Color(0xFF08070A).copy(alpha = 0.86f),
+                                1f to Color(0xFF08070A).copy(alpha = 0.97f),
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                0f to Color(0xFF08070A).copy(alpha = 0.92f),
+                                0.22f to Color(0xFF08070A).copy(alpha = 0.50f),
+                                1f to Color(0xFF08070A).copy(alpha = 0.88f),
+                            )
+                        },
+                    ),
+            )
+
+            WelcomeRibbonLayer(
+                target = auraTarget,
+                motionEnabled = isWelcomeAuraMotionEnabled(animated, lowPerformance),
+                open = open,
+                dragOffsetPx = effectiveDragPx,
+                gatherScale = auraGatherScale.value,
+                ridgeAlpha = ridgeGatherAlpha.value,
+                modifier = Modifier.zIndex(2f),
+            )
+
+            // 2. Top chrome: Brand mark + Sound button + Skip button
             Row(
-                horizontalArrangement = Arrangement.spacedBy(u * (if (isPhonePortrait) 2.5f else 1.8f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = u * (if (isPhonePortrait) 5f else 3.6f),
+                        end = u * (if (isPhonePortrait) 5f else 3.6f),
+                        top = statusTop + u * (if (isPhonePortrait) 4.2f else 2.2f),
+                    )
+                    .graphicsLayer { alpha = chromeFadeAlpha }
+                    .zIndex(6f),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val icoSize = if (isPhonePortrait) (u * 9f).coerceAtLeast(36.dp) else (u * 3.8f).coerceAtLeast(38.dp)
-                val soundCd = stringResource(R.string.welcome_sound_cd)
-                Box(
-                    modifier = Modifier
-                        .size(icoSize)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.11f))
-                        .clickable(role = Role.Button) { bgm.toggleMute(isAppPlaying) }
-                        .semantics { contentDescription = soundCd },
-                    contentAlignment = Alignment.Center,
+                Text(
+                    text = stringResource(R.string.welcome_brand),
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontFamily = LocalFolioFontFamily.current,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (isPhonePortrait) (u.value * 3.2f).sp else (u.value * 1.35f).sp,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(u * (if (isPhonePortrait) 2.5f else 1.8f)),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = if (bgm.isMutedUi) {
-                            Icons.AutoMirrored.Rounded.VolumeOff
-                        } else {
-                            Icons.AutoMirrored.Rounded.VolumeUp
-                        },
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(icoSize * 0.48f),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable(role = Role.Button, onClick = ::handleSkip)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.welcome_skip),
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontFamily = LocalFolioFontFamily.current,
-                        fontSize = if (isPhonePortrait) (u.value * 3.5f).sp else (u.value * 1.4f).sp,
-                    )
-                }
-            }
-        }
-
-        // 3. Single Now Playing preview, measured at the full player size.
-        val screenSize = IntSize(constraints.maxWidth, constraints.maxHeight)
-        val stageTarget = stageTargetFor(currentPageId, isPhonePortrait)
-        val stageMoveSpec = if (lowPerformance || !animated) {
-            tween<Float>(180)
-        } else {
-            spring(dampingRatio = 0.84f, stiffness = 280f)
-        }
-        val stageX by animateFloatAsState(stageTarget.xU * uPx, stageMoveSpec, label = "scr-x")
-        val stageY by animateFloatAsState(stageTarget.yU * uPx, stageMoveSpec, label = "scr-y")
-        val stageScale by animateFloatAsState(stageTarget.scale, stageMoveSpec, label = "scr-s")
-        val stageAlpha by animateFloatAsState(
-            targetValue = stageTarget.alpha,
-            animationSpec = tween(if (lowPerformance) 150 else 420),
-            label = "scr-a",
-        )
-        val stageBaseWidthDp = u * 52f
-
-        val closeT = closingStageProgress.value
-        val baseX = if (isDragging) stageTarget.xU * uPx else stageX
-        val fullScreenScale = 100f / 52f
-        val finalStageX = baseX + (0f - baseX) * closeT + effectiveDragPx * (if (lowPerformance) 0f else 0.45f)
-        val finalStageY = stageY * (1f - closeT)
-        val finalStageScale = stageScale + (fullScreenScale - stageScale) * closeT
-        val finalStageAlpha = stageAlpha * (1f - closeT)
-
-        if (currentShowcaseTrack != null && (finalStageAlpha > 0.005f || (!isClosing && stageTarget.alpha > 0f))) {
-            SharedDemoPlayerStage(
-                tracks = showcaseTracks,
-                activeTrackIdx = showcaseTrackIdx,
-                lyricLines = demoContent.lyricLines,
-                showLyricsDemo = demoContent.showLyricsDemo,
-                style = if (currentPageId == WelcomePageId.Styles) {
-                    if (demoPosterMode) LyricBackgroundStyle.Soak else LyricBackgroundStyle.Flow
-                } else {
-                    settingsState.lyricStyle
-                },
-                lyricTextSize = settingsState.lyricTextSize,
-                gaplessActive = gaplessActive,
-                gaplessProgress = gaplessProgress,
-                showGaplessTag = gaplessActive && showGaplessTag,
-                showLoudnessBars = currentPageId == WelcomePageId.Preferences && showLoudnessBars,
-                loudnessMode = settingsState.loudnessMode,
-                lowPerformance = lowPerformance,
-                reducedMotion = !animated,
-                screenSize = screenSize,
-                statusTop = statusTop,
-                navBottom = navBottom,
-                stageWidthDp = stageBaseWidthDp,
-                u = u,
-                modifier = Modifier
-                    .zIndex(3f)
-                    .graphicsLayer {
-                        transformOrigin = TransformOrigin(0f, 0f)
-                        translationX = finalStageX
-                        translationY = finalStageY
-                        scaleX = finalStageScale
-                        scaleY = finalStageScale
-                        alpha = finalStageAlpha
-                    },
-            )
-        }
-
-        // 4. Page texts & controls (follow finger on drag, stagger on enter)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = chromeFadeAlpha * pageFadeAlpha }
-                .zIndex(4f),
-        ) {
-            WelcomePageTextsLayer(
-                pages = pages,
-                currentPageId = currentPageId,
-                isPhonePortrait = isPhonePortrait,
-                u = u,
-                uPx = uPx,
-                navBottom = navBottom,
-                dragOffsetPx = effectiveDragPx,
-                isDragging = isDragging,
-                lowPerformance = lowPerformance,
-                connectionState = accountState.connectionState,
-                demoSetupMessage = services.setupMessage,
-                demoPosterMode = demoPosterMode,
-                settingsState = settingsState,
-                onNext = {
-                    val nextIdx = (currentIndex + 1).coerceAtMost(pages.lastIndex)
-                    navigateTo(pages[nextIdx])
-                },
-                onSignInClick = {
-                    if (accountState.connectionState == MusicConnectionState.Demo) {
-                        services.setupMessage?.let(onNotice)
-                    } else {
-                        bgm.fadeOutForExternalFlow()
-                        onStartSignIn()
-                    }
-                },
-                onSelectDemoStyle = { isPoster ->
-                    autoStyleActive = false
-                    demoPosterMode = isPoster
-                },
-                onSelectSettingStyle = settingsStore::setLyricStyle,
-                onSelectSettingSize = settingsStore::setLyricTextSize,
-                onSelectSettingLoudness = { mode ->
-                    settingsStore.setLoudnessMode(mode)
-                    loudnessPulse++
-                },
-                onDone = ::finishWelcome,
-            )
-        }
-
-        // 5. Bottom page indicator pill + dots
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = navBottom + u * (if (isPhonePortrait) 4.2f else 2.0f))
-                .graphicsLayer { alpha = chromeFadeAlpha * pageFadeAlpha }
-                .zIndex(6f),
-            horizontalArrangement = Arrangement.spacedBy(u * (if (isPhonePortrait) 1.5f else 0.6f)),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val dotHeight = if (isPhonePortrait) (u * 1.4f).coerceAtLeast(5.dp) else (u * 0.55f).coerceAtLeast(5.dp)
-            val activeWidth = if (isPhonePortrait) (u * 6f).coerceAtLeast(20.dp) else (u * 2.4f).coerceAtLeast(22.dp)
-            pages.forEachIndexed { idx, dotPageId ->
-                key(dotPageId) {
-                    val active = idx == currentIndex
-                    val pillWidth by animateDpAsState(
-                        targetValue = if (active) activeWidth else dotHeight,
-                        animationSpec = if (lowPerformance) tween(150) else spring(0.8f, 450f),
-                        label = "ind-w-$idx",
-                    )
-                    val dotAlpha by animateFloatAsState(
-                        targetValue = if (active) 0.95f else 0.28f,
-                        animationSpec = tween(220),
-                        label = "ind-a-$idx",
-                    )
+                    val icoSize = if (isPhonePortrait) (u * 9f).coerceAtLeast(36.dp) else (u * 3.8f).coerceAtLeast(38.dp)
+                    val soundCd = stringResource(R.string.welcome_sound_cd)
                     Box(
                         modifier = Modifier
-                            .size(width = pillWidth, height = dotHeight)
+                            .size(icoSize)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = dotAlpha)),
-                    )
+                            .background(Color.White.copy(alpha = 0.11f))
+                            .clickable(role = Role.Button) { bgm.toggleMute(isAppPlaying) }
+                            .semantics { contentDescription = soundCd },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (bgm.isMutedUi) {
+                                Icons.AutoMirrored.Rounded.VolumeOff
+                            } else {
+                                Icons.AutoMirrored.Rounded.VolumeUp
+                            },
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(icoSize * 0.48f),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(role = Role.Button, onClick = ::handleSkip)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.welcome_skip),
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontFamily = LocalFolioFontFamily.current,
+                            fontSize = if (isPhonePortrait) (u.value * 3.5f).sp else (u.value * 1.4f).sp,
+                        )
+                    }
                 }
             }
+
+            // 3. Single Now Playing preview, measured at the full player size.
+            val stageTarget = stageTargetFor(currentPageId, isPhonePortrait)
+            val stageMoveSpec = if (lowPerformance || !animated) {
+                tween<Float>(180)
+            } else {
+                spring(dampingRatio = 0.84f, stiffness = 280f)
+            }
+            val stageX by animateFloatAsState(stageTarget.xU * uPx, stageMoveSpec, label = "scr-x")
+            val stageY by animateFloatAsState(stageTarget.yU * uPx, stageMoveSpec, label = "scr-y")
+            val stageScale by animateFloatAsState(stageTarget.scale, stageMoveSpec, label = "scr-s")
+            val stageAlpha by animateFloatAsState(
+                targetValue = stageTarget.alpha,
+                animationSpec = tween(if (lowPerformance) 150 else 420),
+                label = "scr-a",
+            )
+            val stageBaseWidthDp = u * 52f
+
+            val closeT = closingStageProgress.value
+            val baseX = if (isDragging) stageTarget.xU * uPx else stageX
+            val fullScreenScale = 100f / 52f
+            val finalStageX = baseX + (0f - baseX) * closeT + effectiveDragPx * (if (lowPerformance) 0f else 0.45f)
+            val finalStageY = stageY * (1f - closeT)
+            val finalStageScale = stageScale + (fullScreenScale - stageScale) * closeT
+            val finalStageAlpha = stageAlpha * (1f - closeT)
+
+            if (currentShowcaseTrack != null && (finalStageAlpha > 0.005f || (!isClosing && stageTarget.alpha > 0f))) {
+                SharedDemoPlayerStage(
+                    tracks = showcaseTracks,
+                    activeTrackIdx = showcaseTrackIdx,
+                    lyricLines = demoContent.lyricLines,
+                    showLyricsDemo = demoContent.showLyricsDemo,
+                    style = if (currentPageId == WelcomePageId.Styles) {
+                        if (demoPosterMode) LyricBackgroundStyle.Soak else LyricBackgroundStyle.Flow
+                    } else {
+                        settingsState.lyricStyle
+                    },
+                    lyricTextSize = settingsState.lyricTextSize,
+                    gaplessActive = gaplessActive,
+                    gaplessProgress = gaplessProgress,
+                    showGaplessTag = gaplessActive && showGaplessTag,
+                    showLoudnessBars = currentPageId == WelcomePageId.Preferences && showLoudnessBars,
+                    loudnessMode = settingsState.loudnessMode,
+                    lowPerformance = lowPerformance,
+                    reducedMotion = !animated,
+                    screenSize = screenSize,
+                    statusTop = statusTop,
+                    navBottom = navBottom,
+                    stageWidthDp = stageBaseWidthDp,
+                    u = u,
+                    modifier = Modifier
+                        .zIndex(3f)
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            translationX = finalStageX
+                            translationY = finalStageY
+                            scaleX = finalStageScale
+                            scaleY = finalStageScale
+                            alpha = finalStageAlpha
+                        },
+                )
+            }
+
+            // 4. Page texts & controls (follow finger on drag, stagger on enter)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = chromeFadeAlpha }
+                    .zIndex(4f),
+            ) {
+                WelcomePageTextsLayer(
+                    pages = pages,
+                    currentPageId = currentPageId,
+                    isPhonePortrait = isPhonePortrait,
+                    u = u,
+                    uPx = uPx,
+                    navBottom = navBottom,
+                    dragOffsetPx = effectiveDragPx,
+                    isDragging = isDragging,
+                    lowPerformance = lowPerformance,
+                    connectionState = accountState.connectionState,
+                    demoSetupMessage = services.setupMessage,
+                    demoPosterMode = demoPosterMode,
+                    settingsState = settingsState,
+                    showWelcomeText = showWelcomeText,
+                    settleWelcomeText = introSkipped,
+                    welcomeTitleModifier = if (introActive) {
+                        Modifier.onGloballyPositioned {
+                            val position = it.positionInRoot()
+                            titleBounds.value = Rect(
+                                position.x, position.y, position.x + it.size.width, position.y + it.size.height,
+                            )
+                        }
+                    } else Modifier,
+                    onNext = {
+                        val nextIdx = (currentIndex + 1).coerceAtMost(pages.lastIndex)
+                        navigateTo(pages[nextIdx])
+                    },
+                    onSignInClick = {
+                        if (accountState.connectionState == MusicConnectionState.Demo) {
+                            services.setupMessage?.let(onNotice)
+                        } else {
+                            bgm.fadeOutForExternalFlow()
+                            onStartSignIn()
+                        }
+                    },
+                    onSelectDemoStyle = { isPoster ->
+                        autoStyleActive = false
+                        demoPosterMode = isPoster
+                    },
+                    onSelectSettingStyle = settingsStore::setLyricStyle,
+                    onSelectSettingSize = settingsStore::setLyricTextSize,
+                    onSelectSettingLoudness = { mode ->
+                        settingsStore.setLoudnessMode(mode)
+                        loudnessPulse++
+                    },
+                    onDone = ::finishWelcome,
+                )
+            }
+
+            // 5. Bottom page indicator pill + dots
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = navBottom + u * (if (isPhonePortrait) 4.2f else 2.0f))
+                    .graphicsLayer { alpha = chromeFadeAlpha }
+                    .zIndex(6f),
+                horizontalArrangement = Arrangement.spacedBy(u * (if (isPhonePortrait) 1.5f else 0.6f)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val dotHeight = if (isPhonePortrait) (u * 1.4f).coerceAtLeast(5.dp) else (u * 0.55f).coerceAtLeast(5.dp)
+                val activeWidth = if (isPhonePortrait) (u * 6f).coerceAtLeast(20.dp) else (u * 2.4f).coerceAtLeast(22.dp)
+                pages.forEachIndexed { idx, dotPageId ->
+                    key(dotPageId) {
+                        val active = idx == currentIndex
+                        val pillWidth by animateDpAsState(
+                            targetValue = if (active) activeWidth else dotHeight,
+                            animationSpec = if (lowPerformance) tween(150) else spring(0.8f, 450f),
+                            label = "ind-w-$idx",
+                        )
+                        val dotAlpha by animateFloatAsState(
+                            targetValue = if (active) 0.95f else 0.28f,
+                            animationSpec = tween(220),
+                            label = "ind-a-$idx",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = pillWidth, height = dotHeight)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = dotAlpha)),
+                        )
+                    }
+                }
+            }
+        }
+        if (introTimeline != null) {
+            WelcomeIntroInk(
+                timeline = introTimeline,
+                elapsed = { introElapsed.floatValue },
+                titleBounds = { titleBounds.value },
+                onSkip = { finishIntro(true) },
+                modifier = Modifier.matchParentSize(),
+            )
         }
     }
 }
@@ -791,6 +831,9 @@ private fun WelcomePageTextsLayer(
     demoSetupMessage: String?,
     demoPosterMode: Boolean,
     settingsState: SettingsState,
+    showWelcomeText: Boolean,
+    settleWelcomeText: Boolean,
+    welcomeTitleModifier: Modifier,
     onNext: () -> Unit,
     onSignInClick: () -> Unit,
     onSelectDemoStyle: (Boolean) -> Unit,
@@ -884,17 +927,21 @@ private fun WelcomePageTextsLayer(
             ) {
                 when (pageId) {
                     WelcomePageId.Welcome -> {
-                        WelcomeStaggerItem(isCurrent, 0, uPx, lowPerformance) {
-                            Text(
-                                text = stringResource(R.string.welcome_brand),
-                                color = Color.White,
-                                fontFamily = fontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = h1Size,
-                                lineHeight = h1Size * 1.04f,
-                            )
+                        val visible = isCurrent && showWelcomeText
+                        val settled = isCurrent && settleWelcomeText
+                        Box(welcomeTitleModifier) {
+                            WelcomeStaggerItem(visible, 0, uPx, lowPerformance, settled) {
+                                Text(
+                                    text = stringResource(R.string.welcome_brand),
+                                    color = Color.White,
+                                    fontFamily = fontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = h1Size,
+                                    lineHeight = h1Size * 1.04f,
+                                )
+                            }
                         }
-                        WelcomeStaggerItem(isCurrent, 1, uPx, lowPerformance) {
+                        WelcomeStaggerItem(visible, 1, uPx, lowPerformance, settled) {
                             Text(
                                 text = stringResource(R.string.welcome_p1_sub),
                                 color = Color.White.copy(alpha = 0.68f),
@@ -904,7 +951,7 @@ private fun WelcomePageTextsLayer(
                                 modifier = Modifier.padding(top = u * (if (isPhonePortrait) 3f else 1.4f)),
                             )
                         }
-                        WelcomeStaggerItem(isCurrent, 2, uPx, lowPerformance) {
+                        WelcomeStaggerItem(visible, 2, uPx, lowPerformance, settled) {
                             Row(Modifier.padding(top = u * (if (isPhonePortrait) 6f else 2.8f))) {
                                 WelcomePrimaryButton(
                                     label = stringResource(R.string.welcome_p1_cta),
@@ -916,7 +963,7 @@ private fun WelcomePageTextsLayer(
                                 )
                             }
                         }
-                        WelcomeStaggerItem(isCurrent, 3, uPx, lowPerformance) {
+                        WelcomeStaggerItem(visible, 3, uPx, lowPerformance, settled) {
                             Text(
                                 text = stringResource(R.string.welcome_p1_fine),
                                 color = Color.White.copy(alpha = 0.42f),
@@ -1278,25 +1325,31 @@ private fun WelcomeStaggerItem(
     index: Int,
     uPx: Float,
     lowPerformance: Boolean,
+    settled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(visible) {
+    LaunchedEffect(visible, settled) {
         if (visible) {
-            if (!lowPerformance && index > 0) delay(index * 50L)
+            if (!settled && !lowPerformance && index > 0) delay(index * 50L)
             shown = true
         } else {
             shown = false
         }
     }
-    val offsetSpec = if (lowPerformance) tween<Float>(160) else spring(0.84f, 360f)
-    val dy by animateFloatAsState(if (shown) 0f else 1.6f * uPx, offsetSpec, label = "stagger-y-$index")
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (lowPerformance) 150 else 360), label = "stagger-a-$index")
+    val offsetSpec = when {
+        settled -> snap()
+        lowPerformance -> tween<Float>(160)
+        else -> spring(0.84f, 360f)
+    }
+    val alphaSpec = if (settled) snap() else tween<Float>(if (lowPerformance) 150 else 360)
+    val dy by animateFloatAsState(if (shown || settled) 0f else 1.6f * uPx, offsetSpec, label = "stagger-y-$index")
+    val alpha by animateFloatAsState(if (shown || settled) 1f else 0f, alphaSpec, label = "stagger-a-$index")
 
     Box(
         Modifier.graphicsLayer {
-            translationY = dy
-            this.alpha = alpha
+            translationY = if (settled) 0f else dy
+            this.alpha = if (settled) 1f else alpha
         },
     ) {
         content()
