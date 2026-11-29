@@ -2,13 +2,10 @@ package dev.amatv.flyme
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.min
 
 internal data class WelcomeInkPoint(val x: Float, val y: Float, val pressure: Float, val ms: Float) {
-    val widthScale: Float get() = min(1.25f, 0.55f + 0.75f * pressure)
-
     fun interpolate(to: WelcomeInkPoint, timeMs: Float): WelcomeInkPoint {
-        val fraction = (timeMs - ms) / (to.ms - ms)
+        val fraction = (timeMs - ms) / (to.ms - ms).coerceAtLeast(SPEED)
         return WelcomeInkPoint(
             x + (to.x - x) * fraction,
             y + (to.y - y) * fraction,
@@ -32,9 +29,16 @@ internal data class WelcomeInkTip(val lastPointIndex: Int, val point: WelcomeInk
 internal data class WelcomeInkFrame(
     val completedStrokes: Int,
     val tip: WelcomeInkTip? = null,
-    val expansion: Float = 0f,
+    val morph: Float = 0f,
+    val reveal: Float = 0f,
     val finished: Boolean = false,
-)
+) {
+    val inkAlpha: Float get() = welcomeInkAlpha(morph)
+}
+
+private const val SPEED = 2.3f
+private fun welcomeInkAlpha(morph: Float): Float =
+    1f - ((morph - 0.12f) / 0.45f).coerceIn(0f, 1f)
 
 internal class WelcomeInkTimeline(val strokes: List<List<WelcomeInkPoint>>) {
     private val startTimes = FloatArray(strokes.size)
@@ -51,19 +55,33 @@ internal class WelcomeInkTimeline(val strokes: List<List<WelcomeInkPoint>>) {
     }
 
     val writingMs: Float get() = endTimes.last() / SPEED
-    val durationMs: Float get() = writingMs + HOLD_MS + EXPANSION_MS
+    private val morphStartMs: Float get() = writingMs + HOLD_MS
+    private val revealStartMs: Float get() = morphStartMs + MORPH_MS * 0.45f
+    val durationMs: Float get() = revealStartMs + REVEAL_MS
+
+    private fun morphAt(elapsedMs: Float): Float =
+        ((elapsedMs - morphStartMs) / MORPH_MS).coerceIn(0f, 1f)
+
+    fun hasVisibleInk(elapsedMs: Float): Boolean = welcomeInkAlpha(morphAt(elapsedMs)) > 0f
+
+    fun revealAt(elapsedMs: Float): Float =
+        ((elapsedMs - revealStartMs) / REVEAL_MS).coerceIn(0f, 1f)
+
+    fun blobAlphaAt(elapsedMs: Float): Float {
+        val fade = ((elapsedMs - morphStartMs) / (MORPH_MS + REVEAL_MS)).coerceIn(0f, 1f)
+        return 0.75f * (1f - 0.6f * fade)
+    }
 
     fun frameAt(elapsedMs: Float, skip: Boolean = false): WelcomeInkFrame {
         if (skip || elapsedMs >= durationMs) {
-            return WelcomeInkFrame(strokes.size, expansion = 1f, finished = true)
+            return WelcomeInkFrame(strokes.size, morph = 1f, reveal = 1f, finished = true)
+        }
+        if (elapsedMs >= writingMs) {
+            return WelcomeInkFrame(strokes.size, morph = morphAt(elapsedMs), reveal = revealAt(elapsedMs))
         }
         val penTime = elapsedMs * SPEED
-        val index = endTimes.indexOfFirst { it > penTime }
-        if (index == -1) {
-            val progress = ((elapsedMs - writingMs - HOLD_MS) / EXPANSION_MS).coerceAtLeast(0f)
-            return WelcomeInkFrame(strokes.size, expansion = progress * progress * (3f - 2f * progress))
-        }
-        if (penTime < startTimes[index]) return WelcomeInkFrame(index)
+        val index = endTimes.indexOfFirst { it > penTime }.let { if (it < 0) strokes.size else it }
+        if (index == strokes.size || penTime <= startTimes[index]) return WelcomeInkFrame(index)
 
         val stroke = strokes[index]
         val localTime = penTime - startTimes[index]
@@ -78,9 +96,9 @@ internal class WelcomeInkTimeline(val strokes: List<List<WelcomeInkPoint>>) {
     }
 
     private companion object {
-        const val SPEED = 1.6f
         const val GAP_MS = 140f
-        const val HOLD_MS = 500f
-        const val EXPANSION_MS = 1200f
+        const val HOLD_MS = 280f
+        const val MORPH_MS = 650f
+        const val REVEAL_MS = 900f
     }
 }

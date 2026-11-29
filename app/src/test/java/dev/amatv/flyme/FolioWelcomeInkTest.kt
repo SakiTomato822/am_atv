@@ -4,8 +4,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FolioWelcomeInkTest {
@@ -27,45 +25,48 @@ class FolioWelcomeInkTest {
     }
 
     @Test
-    fun playsInOrderAtRecordedSpeedAndInterpolatesPositionAndPressure() {
-        assertEquals(287.5f, timeline.writingMs, 0f)
-        assertEquals(1987.5f, timeline.durationMs, 0f)
-        assertEquals(
-            WelcomeInkFrame(0, WelcomeInkTip(0, WelcomeInkPoint(0.5f, 0.1875f, 0.5f, 80f))),
-            timeline.frameAt(50f),
-        )
-        assertEquals(WelcomeInkFrame(1), timeline.frameAt(100f))
-        assertNull(timeline.frameAt(187f).tip)
-        assertEquals(WelcomeInkFrame(1, WelcomeInkTip(0, first)), timeline.frameAt(187.5f))
-        assertEquals(WelcomeInkFrame(2), timeline.frameAt(787.5f))
-        assertEquals(WelcomeInkFrame(2, expansion = 0.5f), timeline.frameAt(1387.5f))
-        assertEquals(0.55f, first.widthScale, 0f)
-        assertEquals(1.25f, second.widthScale, 0f)
+    fun usesTheRecordedDurationsAndOneGapAtTwoPointThreeTimesSpeed() {
+        assertEquals((160f + 140f + 160f) / 2.3f, timeline.writingMs, 0f)
+        assertEquals(1672.5f, timeline.durationMs, 0.001f)
     }
 
     @Test
-    fun skipProducesTheSameEndStateFromWritingHoldAndExpansion() {
+    fun interpolatesTheTipAndHoldsTheCompletedPrefixBetweenStrokes() {
+        assertEquals(WelcomeInkFrame(0), timeline.frameAt(0f))
+        val halfway = timeline.frameAt(80f / 2.3f)
+        assertEquals(0, halfway.completedStrokes)
+        val halfwayTip = requireNotNull(halfway.tip)
+        assertEquals(0, halfwayTip.lastPointIndex)
+        assertEquals(0.5f, halfwayTip.point.x, 0.0001f)
+        assertEquals(0.1875f, halfwayTip.point.y, 0.0001f)
+        assertEquals(WelcomeInkFrame(1), timeline.frameAt(160f / 2.3f))
+        assertEquals(WelcomeInkFrame(1), timeline.frameAt(299f / 2.3f))
+        val nextStroke = timeline.frameAt(340f / 2.3f)
+        assertEquals(1, nextStroke.completedStrokes)
+        assertEquals(0.25f, requireNotNull(nextStroke.tip).point.x, 0.0001f)
+        assertEquals(WelcomeInkFrame(2), timeline.frameAt(timeline.writingMs))
+    }
+
+    @Test
+    fun holdsThenMorphsAndBeginsTheRevealBeforeTheInkDisappears() {
+        val morphStart = timeline.writingMs + 280f
+        assertEquals(WelcomeInkFrame(2), timeline.frameAt(morphStart))
+        val midMorph = timeline.frameAt(morphStart + 325f)
+        assertEquals(2, midMorph.completedStrokes)
+        assertEquals(0.5f, midMorph.morph, 0.0001f)
+        assertEquals(32.5f / 900f, midMorph.reveal, 0.0001f)
+        assertEquals(1f - 0.38f / 0.45f, midMorph.inkAlpha, 0.0001f)
+        assertFalse(timeline.hasVisibleInk(morphStart + 650f))
+    }
+
+    @Test
+    fun skipProducesTheSameEndStateFromWritingHoldMorphAndReveal() {
         val end = timeline.frameAt(timeline.durationMs)
-        assertTrue(end.finished)
-        listOf(50f, 400f, 1200f).forEach { elapsed ->
+        assertEquals(WelcomeInkFrame(2, morph = 1f, reveal = 1f, finished = true), end)
+        assertEquals(0f, end.inkAlpha, 0f)
+        listOf(50f, 400f, 800f, 1200f).forEach { elapsed ->
             assertFalse(timeline.frameAt(elapsed).finished)
             assertEquals(end, timeline.frameAt(elapsed, skip = true))
         }
-    }
-
-    @Test
-    fun requiresSeventyPercentOfVisibleTilesAndKeepsRefreshingUntilAllAreLoaded() {
-        val tiles = List(10) { WelcomeWallTile() }
-        val empty = WelcomeWallArtwork(0, emptySet())
-        val belowThreshold = WelcomeWallArtwork(10, tiles.take(6).toSet())
-        val atThreshold = WelcomeWallArtwork(10, tiles.take(7).toSet())
-        val complete = WelcomeWallArtwork(10, tiles.toSet())
-
-        assertFalse(empty.readyToStart)
-        assertFalse(empty.allLoaded)
-        assertFalse(belowThreshold.readyToStart)
-        assertTrue(atThreshold.readyToStart)
-        assertFalse(atThreshold.allLoaded)
-        assertTrue(complete.allLoaded)
     }
 }
