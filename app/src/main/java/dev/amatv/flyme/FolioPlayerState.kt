@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.amatv.R
 import dev.amatv.core.LyricBackgroundStyle
 import dev.amatv.core.LyricsLoadPhase
 import dev.amatv.core.LyricsState
@@ -237,6 +238,18 @@ fun resolveLyricsAvailability(
     }
 }
 
+internal fun noLyricsStatusResource(
+    lyricsPreferred: Boolean,
+    lyricsState: LyricsState,
+    unavailableResource: Int? = R.string.folio_player_no_lyrics,
+    failureResource: Int = R.string.player_lyrics_load_failed,
+): Int? = when {
+    !lyricsPreferred -> null
+    lyricsState.isLoading -> R.string.player_loading
+    lyricsState.isTransientFailure -> failureResource
+    else -> unavailableResource
+}
+
 internal fun isFullSizeNarrowPlayer(tier: FolioTier, isMiniWindow: Boolean): Boolean =
     tier == FolioTier.Narrow && !isMiniWindow
 
@@ -247,9 +260,10 @@ fun resolvePlayerDisplayState(
     posterPreferred: Boolean,
     lyricsAvailability: FolioLyricsAvailability,
     hasTimedLyrics: Boolean,
+    lyricsPreferred: Boolean = true,
 ): FolioPlayerDisplayState = when {
     queueOpen && tier != FolioTier.Ultrawide -> FolioPlayerDisplayState.Queue
-    lyricsAvailability == FolioLyricsAvailability.Unavailable -> FolioPlayerDisplayState.None
+    !lyricsPreferred || lyricsAvailability == FolioLyricsAvailability.Unavailable -> FolioPlayerDisplayState.None
     posterPreferred && (hasTimedLyrics || lyricsAvailability == FolioLyricsAvailability.Pending) ->
         FolioPlayerDisplayState.Poster
     else -> FolioPlayerDisplayState.Lyrics
@@ -264,12 +278,14 @@ fun resolveQueueUnderlayDisplayState(
     posterPreferred: Boolean,
     lyricsAvailability: FolioLyricsAvailability,
     hasTimedLyrics: Boolean,
+    lyricsPreferred: Boolean = true,
 ): FolioPlayerDisplayState = resolvePlayerDisplayState(
     tier = tier,
     queueOpen = false,
     posterPreferred = posterPreferred,
     lyricsAvailability = lyricsAvailability,
     hasTimedLyrics = hasTimedLyrics,
+    lyricsPreferred = lyricsPreferred,
 )
 
 fun resolvePlayerDisplayState(
@@ -278,12 +294,14 @@ fun resolvePlayerDisplayState(
     posterPreferred: Boolean,
     hasLyrics: Boolean,
     hasTimedLyrics: Boolean,
+    lyricsPreferred: Boolean = true,
 ): FolioPlayerDisplayState = resolvePlayerDisplayState(
     tier = tier,
     queueOpen = queueOpen,
     posterPreferred = posterPreferred,
     lyricsAvailability = if (hasLyrics) FolioLyricsAvailability.Ready else FolioLyricsAvailability.Unavailable,
     hasTimedLyrics = hasTimedLyrics,
+    lyricsPreferred = lyricsPreferred,
 )
 
 /** Queue panel visibility: pinned 3rd column on `u`, overlay on `Queue`, fallback on `m`/`t`/`e` `None`. */
@@ -580,11 +598,6 @@ val FolioTranslationLanguageTags: List<String> = listOf(
 
 fun folioPronunciationLanguageTags(appLanguageTag: String): List<String> =
     listOf("en-US", appLanguageTag).distinct()
-
-fun isLyricDisplayActive(
-    translationEnabled: Boolean,
-    pronunciationEnabled: Boolean,
-): Boolean = translationEnabled || pronunciationEnabled
 
 fun lyricTranslationAvailable(
     lines: List<LyricLine>,

@@ -248,12 +248,14 @@ internal fun BoxScope.FolioPlayerLayer(
             posterPreferred = posterPreferred,
             lyricsAvailability = lyricsAvailability,
             hasTimedLyrics = hasTimed,
+            lyricsPreferred = settings.lyricsPreferred,
         )
         val underlayDisplayState = resolveQueueUnderlayDisplayState(
             tier = tierSpec.tier,
             posterPreferred = posterPreferred,
             lyricsAvailability = lyricsAvailability,
             hasTimedLyrics = hasTimed,
+            lyricsPreferred = settings.lyricsPreferred,
         )
         var lastNonQueueStyle by remember { mutableStateOf(settings.lyricStyle) }
         val effectiveStyle = resolveEffectiveBackgroundStyle(
@@ -429,6 +431,8 @@ internal fun BoxScope.FolioPlayerLayer(
                 lyricsState
             },
             queueSnapshot = queueSnapshot,
+            lyricsPreferred = settings.lyricsPreferred,
+            lyricsAvailability = lyricsAvailability,
             active = open && playbackState.hasCurrentTrack,
             queueOpen = queueOpen,
             isLiveStream = isLiveStream,
@@ -471,6 +475,12 @@ internal fun BoxScope.FolioPlayerLayer(
                     }
                 },
                 onSeekTo = seekToMs,
+                onToggleLyrics = {
+                    if (lyricsAvailability == FolioLyricsAvailability.Ready) {
+                        revealControls()
+                        settingsStore.setLyricsPreferred(!settingsStore.state.value.lyricsPreferred)
+                    }
+                },
                 onOpenLyricsSettings = {
                     revealControls()
                     lyricsSettingsOpen = true
@@ -546,6 +556,7 @@ internal data class FolioNowPlayingCallbacks(
     val onToggleFavorite: () -> Unit = {},
     val onTogglePosterMode: () -> Unit = {},
     val onSeekTo: (Long) -> Unit = {},
+    val onToggleLyrics: () -> Unit = {},
     val onOpenLyricsSettings: () -> Unit = {},
     val onPrevious: () -> Unit = {},
     val onPlayPause: () -> Unit = {},
@@ -592,6 +603,8 @@ internal fun FolioNowPlayingSurface(
     lyricsState: LyricsState,
     queueSnapshot: FolioQueueSnapshot,
     callbacks: FolioNowPlayingCallbacks,
+    lyricsPreferred: Boolean = true,
+    lyricsAvailability: FolioLyricsAvailability = FolioLyricsAvailability.Ready,
     active: Boolean = true,
     queueOpen: Boolean = false,
     isLiveStream: Boolean = false,
@@ -612,7 +625,11 @@ internal fun FolioNowPlayingSurface(
     val palette = LocalFolioPalette.current
     val hasTimed = remember(displayedLines) { hasTimedLyrics(displayedLines) }
     val queuePanelVisible = isQueuePanelVisible(tierSpec.tier, underlayDisplayState)
-    val lyricsDisplayActive = isLyricDisplayActive(translationEnabled, pronunciationEnabled)
+    val lyricsButtonState = when {
+        lyricsAvailability == FolioLyricsAvailability.Unavailable -> FolioLyricsButtonState.Unavailable
+        lyricsAvailability == FolioLyricsAvailability.Ready && lyricsPreferred -> FolioLyricsButtonState.Shown
+        else -> FolioLyricsButtonState.Hidden
+    }
     val defaultTextSize = if (BuildConfig.FLYME_AUTO) LyricTextSize.Large else LyricTextSize.Standard
     val textScaleMultiplier = folioLyricsTextScaleMultiplier(lyricTextSize, defaultTextSize)
     val trackSwitchState = rememberFolioTrackSwitchState(
@@ -750,6 +767,7 @@ internal fun FolioNowPlayingSurface(
                         queuePanelVisible = queuePanelVisible,
                         displayedLines = displayedLines,
                         lyricsState = lyricsState,
+                        lyricsPreferred = lyricsPreferred,
                         queueSnapshot = queueSnapshot,
                         positionState = positionState,
                         durationMs = durationMs,
@@ -759,7 +777,7 @@ internal fun FolioNowPlayingSurface(
                         lowPerformance = lowPerformance,
                         translationEnabled = translationEnabled,
                         pronunciationEnabled = pronunciationEnabled,
-                        lyricsDisplayActive = lyricsDisplayActive,
+                        lyricsButtonState = lyricsButtonState,
                         textScaleMultiplier = textScaleMultiplier,
                         controlsExpanded = controlsExpanded,
                         reducedMotion = reducedMotion,
@@ -790,6 +808,7 @@ internal fun FolioNowPlayingSurface(
                         onReveal = callbacks.onReveal,
                         onLineSeek = callbacks.onSeekTo,
                         onSeekTo = callbacks.onSeekTo,
+                        onToggleLyrics = callbacks.onToggleLyrics,
                         onOpenLyricsSettings = callbacks.onOpenLyricsSettings,
                         onPrevious = callbacks.onPrevious,
                         onPlayPause = callbacks.onPlayPause,
@@ -885,7 +904,7 @@ internal fun FolioNowPlayingSurface(
                                 canSeek = canSeek,
                                 isLiveStream = isLiveStream,
                                 playWhenReady = playWhenReady,
-                                lyricsDisplayActive = lyricsDisplayActive,
+                                lyricsButtonState = lyricsButtonState,
                                 queueOpen = queueOpen,
                                 canSkipPrevious = canSkipPrevious,
                                 canSkipNext = canSkipNext,
@@ -899,6 +918,7 @@ internal fun FolioNowPlayingSurface(
                                 favoriteAccent = accent,
                                 onExpandCapsule = callbacks.onReveal,
                                 onSeekTo = callbacks.onSeekTo,
+                                onToggleLyrics = callbacks.onToggleLyrics,
                                 onOpenLyricsSettings = callbacks.onOpenLyricsSettings,
                                 onToggleLibrary = callbacks.onToggleLibrary,
                                 onToggleFavorite = callbacks.onToggleFavorite,
@@ -954,6 +974,7 @@ internal fun FolioNowPlayingSurface(
                                         displayState = displayState,
                                         displayedLines = displayedLines,
                                         lyricsState = lyricsState,
+                                        lyricsPreferred = lyricsPreferred,
                                         queueSnapshot = queueSnapshot,
                                         positionState = positionState,
                                         durationMs = durationMs,
@@ -963,7 +984,7 @@ internal fun FolioNowPlayingSurface(
                                         lowPerformance = lowPerformance,
                                         translationEnabled = translationEnabled,
                                         pronunciationEnabled = pronunciationEnabled,
-                                        lyricsDisplayActive = lyricsDisplayActive,
+                                        lyricsButtonState = lyricsButtonState,
                                         textScaleMultiplier = textScaleMultiplier,
                                         controlsExpanded = controlsExpanded,
                                         reducedMotion = reducedMotion,
@@ -985,6 +1006,7 @@ internal fun FolioNowPlayingSurface(
                                         onReveal = callbacks.onReveal,
                                         onLineSeek = callbacks.onSeekTo,
                                         onSeekTo = callbacks.onSeekTo,
+                                        onToggleLyrics = callbacks.onToggleLyrics,
                                         onOpenLyricsSettings = callbacks.onOpenLyricsSettings,
                                         onToggleLibrary = callbacks.onToggleLibrary,
                                         onToggleFavorite = callbacks.onToggleFavorite,
@@ -1013,6 +1035,7 @@ internal fun FolioNowPlayingSurface(
                                         queuePanelVisible = queuePanelVisible,
                                         displayedLines = displayedLines,
                                         lyricsState = lyricsState,
+                                        lyricsPreferred = lyricsPreferred,
                                         queueSnapshot = queueSnapshot,
                                         positionState = positionState,
                                         offsetMs = lyricOffsetMs,
@@ -1045,6 +1068,7 @@ internal fun FolioNowPlayingSurface(
                                             FolioNarrowNoLyricsContent(
                                                 track = displayedTrack,
                                                 lyricsState = lyricsState,
+                                                lyricsPreferred = lyricsPreferred,
                                                 fg = fg,
                                                 fg2 = fg2,
                                                 isLight = isLight,
@@ -1081,6 +1105,7 @@ internal fun FolioNowPlayingSurface(
                                         queuePanelVisible = queuePanelVisible,
                                         displayedLines = displayedLines,
                                         lyricsState = lyricsState,
+                                        lyricsPreferred = lyricsPreferred,
                                         queueSnapshot = queueSnapshot,
                                         positionState = positionState,
                                         durationMs = durationMs,
@@ -1133,6 +1158,7 @@ internal fun FolioNowPlayingSurface(
                             Spacer(Modifier.height(10.dp))
                             FolioNarrowNoLyricsControls(
                                 tierSpec = tierSpec,
+                                lyricsButtonState = lyricsButtonState,
                                 positionState = positionState,
                                 durationMs = durationMs,
                                 canSeek = canSeek,
@@ -1144,6 +1170,7 @@ internal fun FolioNowPlayingSurface(
                                 fg = fg,
                                 fg2 = fg2,
                                 onSeekTo = callbacks.onSeekTo,
+                                onToggleLyrics = callbacks.onToggleLyrics,
                                 onOpenLyricsSettings = callbacks.onOpenLyricsSettings,
                                 onPrevious = callbacks.onPrevious,
                                 onPlayPause = callbacks.onPlayPause,
@@ -1197,7 +1224,8 @@ private fun UltrawidePlayerBody(
     tierSpec: FolioPlayerTierSpec,
     displayState: FolioPlayerDisplayState,
     displayedLines: List<dev.amatv.model.LyricLine>,
-    lyricsState: dev.amatv.core.LyricsState,
+    lyricsState: LyricsState,
+    lyricsPreferred: Boolean,
     queueSnapshot: FolioQueueSnapshot,
     positionState: FolioPlaybackPosition,
     durationMs: Long,
@@ -1207,7 +1235,7 @@ private fun UltrawidePlayerBody(
     lowPerformance: Boolean,
     translationEnabled: Boolean,
     pronunciationEnabled: Boolean,
-    lyricsDisplayActive: Boolean,
+    lyricsButtonState: FolioLyricsButtonState,
     textScaleMultiplier: Float,
     controlsExpanded: Boolean,
     reducedMotion: Boolean,
@@ -1229,6 +1257,7 @@ private fun UltrawidePlayerBody(
     onReveal: () -> Unit,
     onLineSeek: (Long) -> Unit,
     onSeekTo: (Long) -> Unit,
+    onToggleLyrics: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onToggleLibrary: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -1310,7 +1339,7 @@ private fun UltrawidePlayerBody(
                 canSeek = canSeek,
                 isLiveStream = isLiveStream,
                 playWhenReady = playWhenReady,
-                lyricsDisplayActive = lyricsDisplayActive,
+                lyricsButtonState = lyricsButtonState,
                 queueOpen = queueOpen,
                 canSkipPrevious = canSkipPrevious,
                 canSkipNext = canSkipNext,
@@ -1324,6 +1353,7 @@ private fun UltrawidePlayerBody(
                 favoriteAccent = accent,
                 onExpandCapsule = onReveal,
                 onSeekTo = onSeekTo,
+                onToggleLyrics = onToggleLyrics,
                 onOpenLyricsSettings = onOpenLyricsSettings,
                 onToggleLibrary = onToggleLibrary,
                 onToggleFavorite = onToggleFavorite,
@@ -1374,6 +1404,7 @@ private fun UltrawidePlayerBody(
                     track = track,
                     tier = tierSpec.tier,
                     lyricsState = lyricsState,
+                    lyricsPreferred = lyricsPreferred,
                     fg = fg,
                     fg2 = fg2,
                     pillBg = pillBg,
@@ -1417,7 +1448,8 @@ private fun VerticalPlayerBody(
     underlayDisplayState: FolioPlayerDisplayState,
     queuePanelVisible: Boolean,
     displayedLines: List<dev.amatv.model.LyricLine>,
-    lyricsState: dev.amatv.core.LyricsState,
+    lyricsState: LyricsState,
+    lyricsPreferred: Boolean,
     queueSnapshot: FolioQueueSnapshot,
     positionState: FolioPlaybackPosition,
     offsetMs: Long,
@@ -1570,6 +1602,7 @@ private fun VerticalPlayerBody(
                                 track = track,
                                 tier = tierSpec.tier,
                                 lyricsState = lyricsState,
+                                lyricsPreferred = lyricsPreferred,
                                 fg = fg,
                                 fg2 = fg2,
                                 pillBg = pillBg,
@@ -1620,7 +1653,8 @@ private fun ShortPlayerLayout(
     underlayDisplayState: FolioPlayerDisplayState,
     queuePanelVisible: Boolean,
     displayedLines: List<dev.amatv.model.LyricLine>,
-    lyricsState: dev.amatv.core.LyricsState,
+    lyricsState: LyricsState,
+    lyricsPreferred: Boolean,
     queueSnapshot: FolioQueueSnapshot,
     positionState: FolioPlaybackPosition,
     durationMs: Long,
@@ -1630,7 +1664,7 @@ private fun ShortPlayerLayout(
     lowPerformance: Boolean,
     translationEnabled: Boolean,
     pronunciationEnabled: Boolean,
-    lyricsDisplayActive: Boolean,
+    lyricsButtonState: FolioLyricsButtonState,
     textScaleMultiplier: Float,
     controlsExpanded: Boolean,
     reducedMotion: Boolean,
@@ -1661,6 +1695,7 @@ private fun ShortPlayerLayout(
     onReveal: () -> Unit,
     onLineSeek: (Long) -> Unit,
     onSeekTo: (Long) -> Unit,
+    onToggleLyrics: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
@@ -1701,16 +1736,18 @@ private fun ShortPlayerLayout(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                             ) {
-                                Text(
-                                    text = if (lyricsState.isLoading) {
-                                        stringResource(R.string.player_loading)
-                                    } else {
-                                        stringResource(R.string.folio_player_no_lyrics)
-                                    },
-                                    color = fg2,
-                                    fontFamily = fontFamily,
-                                    fontSize = 15.sp,
-                                )
+                                noLyricsStatusResource(
+                                    lyricsPreferred,
+                                    lyricsState,
+                                    failureResource = R.string.folio_player_no_lyrics,
+                                )?.let { status ->
+                                    Text(
+                                        text = stringResource(status),
+                                        color = fg2,
+                                        fontFamily = fontFamily,
+                                        fontSize = 15.sp,
+                                    )
+                                }
                                 FolioQueuePanel(
                                     snapshot = queueSnapshot,
                                     tierSpec = tierSpec,
@@ -1853,7 +1890,7 @@ private fun ShortPlayerLayout(
             canSeek = canSeek,
             isLiveStream = isLiveStream,
             playWhenReady = playWhenReady,
-            lyricsDisplayActive = lyricsDisplayActive,
+            lyricsButtonState = lyricsButtonState,
             queueOpen = queueOpen,
             canSkipPrevious = canSkipPrevious,
             canSkipNext = canSkipNext,
@@ -1867,6 +1904,7 @@ private fun ShortPlayerLayout(
             favoriteAccent = accent,
             onExpandCapsule = onReveal,
             onSeekTo = onSeekTo,
+            onToggleLyrics = onToggleLyrics,
             onOpenLyricsSettings = onOpenLyricsSettings,
             onToggleLibrary = onToggleLibrary,
             onToggleFavorite = onToggleFavorite,
@@ -1942,7 +1980,8 @@ private fun TwoColumnPlayerBody(
     underlayDisplayState: FolioPlayerDisplayState,
     queuePanelVisible: Boolean,
     displayedLines: List<dev.amatv.model.LyricLine>,
-    lyricsState: dev.amatv.core.LyricsState,
+    lyricsState: LyricsState,
+    lyricsPreferred: Boolean,
     queueSnapshot: FolioQueueSnapshot,
     positionState: FolioPlaybackPosition,
     durationMs: Long,
@@ -2207,16 +2246,18 @@ private fun TwoColumnPlayerBody(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
                         ) {
-                            val noLyricsLabel = when {
-                                lyricsState.isLoading -> stringResource(R.string.player_loading)
-                                else -> stringResource(R.string.folio_player_no_lyrics)
+                            noLyricsStatusResource(
+                                lyricsPreferred,
+                                lyricsState,
+                                failureResource = R.string.folio_player_no_lyrics,
+                            )?.let { status ->
+                                Text(
+                                    text = stringResource(status),
+                                    color = fg2,
+                                    fontFamily = fontFamily,
+                                    fontSize = 15.sp,
+                                )
                             }
-                            Text(
-                                text = noLyricsLabel,
-                                color = fg2,
-                                fontFamily = fontFamily,
-                                fontSize = 15.sp,
-                            )
                             FolioQueuePanel(
                                 snapshot = queueSnapshot,
                                 tierSpec = tierSpec,
