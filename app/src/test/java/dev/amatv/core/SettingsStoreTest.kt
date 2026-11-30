@@ -39,6 +39,7 @@ class SettingsStoreTest {
         var savedCachePrefetchNextTwo: Boolean? = null
 
         override fun loadInitialState(): SettingsState = initial.copy(
+            lyricsPreferred = savedLyricsPreferred ?: initial.lyricsPreferred,
             homeBackgroundStyle = savedHomeBackgroundStyle ?: initial.homeBackgroundStyle,
             lowPerformanceMode = savedLowPerformanceMode ?: initial.lowPerformanceMode,
             playbackJankDetected = savedPlaybackJankDetected,
@@ -73,6 +74,22 @@ class SettingsStoreTest {
         override fun saveStationsAsSongs(asSongs: Boolean) { savedStationsAsSongs = asSongs }
         override fun saveCacheDiskEnabled(enabled: Boolean) { savedCacheDiskEnabled = enabled }
         override fun saveCachePrefetchNextTwo(enabled: Boolean) { savedCachePrefetchNextTwo = enabled }
+    }
+
+    @Test
+    fun lyricsVisibilityIsStoredAndRestored() {
+        val storage = FakeSettingsStorage()
+        val store = SettingsStore(storage)
+
+        store.setLyricsPreferred(false)
+        assertFalse(store.state.value.lyricsPreferred)
+        assertEquals(false, storage.savedLyricsPreferred)
+        val reopened = SettingsStore(storage)
+        assertFalse(reopened.state.value.lyricsPreferred)
+
+        reopened.setLyricsPreferred(true)
+        assertEquals(true, storage.savedLyricsPreferred)
+        assertTrue(SettingsStore(storage).state.value.lyricsPreferred)
     }
 
     @Test

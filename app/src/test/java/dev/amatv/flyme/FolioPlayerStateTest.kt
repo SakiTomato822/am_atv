@@ -3,6 +3,7 @@ package dev.amatv.flyme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.dp
+import dev.amatv.R
 import dev.amatv.core.LyricBackgroundStyle
 import dev.amatv.core.LyricsLoadPhase
 import dev.amatv.core.LyricsState
@@ -46,6 +47,61 @@ class FolioPlayerStateTest {
         lyrics = emptyList(),
         catalogKind = kind,
     )
+
+    @Test
+    fun hiddenLyricsUseTheNoLyricsLayoutUnderTheQueueInEveryTier() {
+        for (tier in FolioTier.entries) {
+            for (availability in FolioLyricsAvailability.entries) {
+                for (posterPreferred in listOf(false, true)) {
+                    val hasTimedLyrics = availability == FolioLyricsAvailability.Ready
+                    for (queueOpen in listOf(false, true)) {
+                        val expected = if (queueOpen && tier != FolioTier.Ultrawide) {
+                            FolioPlayerDisplayState.Queue
+                        } else {
+                            FolioPlayerDisplayState.None
+                        }
+                        assertEquals(
+                            "$tier / $availability / poster=$posterPreferred / queue=$queueOpen",
+                            expected,
+                            resolvePlayerDisplayState(
+                                tier = tier,
+                                queueOpen = queueOpen,
+                                posterPreferred = posterPreferred,
+                                lyricsAvailability = availability,
+                                hasTimedLyrics = hasTimedLyrics,
+                                lyricsPreferred = false,
+                            ),
+                        )
+                    }
+                    assertEquals(
+                        FolioPlayerDisplayState.None,
+                        resolveQueueUnderlayDisplayState(
+                            tier = tier,
+                            posterPreferred = posterPreferred,
+                            lyricsAvailability = availability,
+                            hasTimedLyrics = hasTimedLyrics,
+                            lyricsPreferred = false,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun noLyricsStatusRespectsTheUserPreferenceAndPortraitLayout() {
+        val missing = LyricsState(phase = LyricsLoadPhase.Unavailable)
+        val loading = LyricsState(phase = LyricsLoadPhase.Loading)
+        val failed = LyricsState(phase = LyricsLoadPhase.Failed)
+
+        for (state in listOf(missing, loading, failed)) {
+            assertNull(noLyricsStatusResource(lyricsPreferred = false, lyricsState = state))
+        }
+        assertEquals(R.string.folio_player_no_lyrics, noLyricsStatusResource(true, missing))
+        assertEquals(R.string.player_loading, noLyricsStatusResource(true, loading))
+        assertEquals(R.string.player_lyrics_load_failed, noLyricsStatusResource(true, failed))
+        assertNull(noLyricsStatusResource(true, missing, unavailableResource = null))
+    }
 
     @Test
     fun playerSpecMatchesAllFiveH5Tiers() {
@@ -794,11 +850,7 @@ class FolioPlayerStateTest {
     }
 
     @Test
-    fun lyricsDisplayAvailabilityActiveStateAndPlacement() {
-        assertFalse(isLyricDisplayActive(translationEnabled = false, pronunciationEnabled = false))
-        assertTrue(isLyricDisplayActive(translationEnabled = true, pronunciationEnabled = false))
-        assertTrue(isLyricDisplayActive(translationEnabled = false, pronunciationEnabled = true))
-        assertTrue(isLyricDisplayActive(translationEnabled = true, pronunciationEnabled = true))
+    fun lyricsEnhancementAvailabilityAndSettingsPlacement() {
 
         val linePronLine = LyricLine(
             words = listOf(LyricWord("君の名は", 0L, 1000L)),

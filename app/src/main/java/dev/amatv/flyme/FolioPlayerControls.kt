@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -86,6 +87,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -448,7 +450,7 @@ internal fun FolioPlayerAnimatedControlsSlot(
     canSeek: Boolean,
     isLiveStream: Boolean,
     playWhenReady: Boolean,
-    lyricsDisplayActive: Boolean,
+    lyricsButtonState: FolioLyricsButtonState,
     queueOpen: Boolean,
     canSkipPrevious: Boolean,
     canSkipNext: Boolean,
@@ -462,6 +464,7 @@ internal fun FolioPlayerAnimatedControlsSlot(
     favoriteAccent: Color,
     onExpandCapsule: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onToggleLyrics: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onToggleLibrary: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -588,7 +591,7 @@ internal fun FolioPlayerAnimatedControlsSlot(
                 canSeek = canSeek,
                 isLiveStream = isLiveStream,
                 playWhenReady = playWhenReady,
-                lyricsDisplayActive = lyricsDisplayActive,
+                lyricsButtonState = lyricsButtonState,
                 queueOpen = queueOpen,
                 canSkipPrevious = canSkipPrevious,
                 canSkipNext = canSkipNext,
@@ -603,6 +606,7 @@ internal fun FolioPlayerAnimatedControlsSlot(
                 playEnabled = controlsExpanded,
                 carControlsWidthDp = carControlsWidthDp,
                 onSeekTo = onSeekTo,
+                onToggleLyrics = onToggleLyrics,
                 onOpenLyricsSettings = onOpenLyricsSettings,
                 onToggleLibrary = onToggleLibrary,
                 onToggleFavorite = onToggleFavorite,
@@ -1259,7 +1263,7 @@ internal fun FolioPlayerExpandedControls(
     canSeek: Boolean,
     isLiveStream: Boolean,
     playWhenReady: Boolean,
-    lyricsDisplayActive: Boolean,
+    lyricsButtonState: FolioLyricsButtonState,
     queueOpen: Boolean,
     canSkipPrevious: Boolean,
     canSkipNext: Boolean,
@@ -1272,6 +1276,7 @@ internal fun FolioPlayerExpandedControls(
     fg2: Color,
     favoriteAccent: Color,
     onSeekTo: (Long) -> Unit,
+    onToggleLyrics: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onToggleLibrary: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -1336,7 +1341,7 @@ internal fun FolioPlayerExpandedControls(
 
             TransportRow(
                 tierSpec = tierSpec,
-                lyricsDisplayActive = lyricsDisplayActive,
+                lyricsButtonState = lyricsButtonState,
                 queueOpen = queueOpen,
                 playWhenReady = playWhenReady,
                 canSkipPrevious = canSkipPrevious,
@@ -1346,6 +1351,7 @@ internal fun FolioPlayerExpandedControls(
                 playFg = playFg,
                 sideBg = sideBg,
                 playEnabled = playEnabled,
+                onToggleLyrics = onToggleLyrics,
                 onOpenLyricsSettings = onOpenLyricsSettings,
                 onPrevious = onPrevious,
                 onPlayPause = onPlayPause,
@@ -1449,7 +1455,7 @@ internal fun FolioPlayerExpandedControls(
 
         TransportRow(
             tierSpec = tierSpec,
-            lyricsDisplayActive = lyricsDisplayActive,
+            lyricsButtonState = lyricsButtonState,
             queueOpen = queueOpen,
             playWhenReady = playWhenReady,
             canSkipPrevious = canSkipPrevious,
@@ -1459,6 +1465,7 @@ internal fun FolioPlayerExpandedControls(
             playFg = playFg,
             sideBg = sideBg,
             playEnabled = playEnabled,
+            onToggleLyrics = onToggleLyrics,
             onOpenLyricsSettings = onOpenLyricsSettings,
             onPrevious = onPrevious,
             onPlayPause = onPlayPause,
@@ -1473,6 +1480,7 @@ internal fun FolioPlayerExpandedControls(
 @Composable
 internal fun FolioNarrowNoLyricsControls(
     tierSpec: FolioPlayerTierSpec,
+    lyricsButtonState: FolioLyricsButtonState,
     positionState: State<Long>,
     durationMs: Long,
     canSeek: Boolean,
@@ -1484,6 +1492,7 @@ internal fun FolioNarrowNoLyricsControls(
     fg: Color,
     fg2: Color,
     onSeekTo: (Long) -> Unit,
+    onToggleLyrics: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
@@ -1495,7 +1504,7 @@ internal fun FolioNarrowNoLyricsControls(
         SeekSection(positionState, durationMs, canSeek, isLiveStream, fg, fg2, onSeekTo)
         TransportRow(
             tierSpec = tierSpec,
-            lyricsDisplayActive = false,
+            lyricsButtonState = lyricsButtonState,
             queueOpen = false,
             playWhenReady = playWhenReady,
             canSkipPrevious = canSkipPrevious,
@@ -1505,6 +1514,7 @@ internal fun FolioNarrowNoLyricsControls(
             playFg = if (isLight) Color.White else Color(0xFF17151C),
             sideBg = Color.Transparent,
             playEnabled = true,
+            onToggleLyrics = onToggleLyrics,
             onOpenLyricsSettings = onOpenLyricsSettings,
             onPrevious = onPrevious,
             onPlayPause = onPlayPause,
@@ -1517,10 +1527,16 @@ internal fun FolioNarrowNoLyricsControls(
     }
 }
 
+internal enum class FolioLyricsButtonState(val alpha: Float) {
+    Shown(1f),
+    Hidden(0.45f),
+    Unavailable(0.30f),
+}
+
 @Composable
 private fun TransportRow(
     tierSpec: FolioPlayerTierSpec,
-    lyricsDisplayActive: Boolean,
+    lyricsButtonState: FolioLyricsButtonState,
     queueOpen: Boolean,
     playWhenReady: Boolean,
     canSkipPrevious: Boolean,
@@ -1530,6 +1546,7 @@ private fun TransportRow(
     playFg: Color,
     sideBg: Color,
     playEnabled: Boolean,
+    onToggleLyrics: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
@@ -1545,7 +1562,12 @@ private fun TransportRow(
     val accent = LocalFolioControlAccent.current?.value ?: Color.Transparent
     val playFill = accent.compositeOver(playBg)
     val playIcon = if (accent.alpha > 0f) controlAccentForeground(playFill) else playFg
-    val translateCd = stringResource(R.string.player_lyrics_display_settings)
+    val lyricsShown = lyricsButtonState == FolioLyricsButtonState.Shown
+    val lyricsDescription = stringResource(R.string.folio_player_lyrics)
+    val lyricsStateDescription = stringResource(
+        if (lyricsShown) R.string.folio_player_lyrics_shown else R.string.folio_player_lyrics_hidden,
+    )
+    val lyricsSettingsLabel = stringResource(R.string.folio_player_lyrics_settings)
     val playSize = if (flat) 70.dp else tierSpec.pp
     val lyricsSettings: @Composable () -> Unit = {
         Box(
@@ -1553,24 +1575,25 @@ private fun TransportRow(
                 .size(tierSpec.pib)
                 .onPlaced { anchors?.translateButtonCoords = it }
                 .clip(CircleShape)
-                .background(if (lyricsDisplayActive) sideBg else Color.Transparent)
+                .background(if (lyricsShown) sideBg else Color.Transparent)
                 .folioPressable(
                     compact = true,
                     role = Role.Button,
-                    onClick = onOpenLyricsSettings,
+                    onClick = onToggleLyrics,
+                    onLongClick = onOpenLyricsSettings,
+                    onLongClickLabel = lyricsSettingsLabel,
                 )
                 .semantics {
-                    contentDescription = translateCd
-                    selected = lyricsDisplayActive
+                    contentDescription = lyricsDescription
+                    stateDescription = lyricsStateDescription
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = stringResource(R.string.folio_player_translate_short),
-                color = fg.copy(alpha = if (flat) 0.30f else if (lyricsDisplayActive) 1f else 0.45f),
-                fontFamily = fontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 17.sp,
+            Icon(
+                imageVector = Icons.Rounded.Lyrics,
+                contentDescription = null,
+                tint = fg.copy(alpha = lyricsButtonState.alpha),
+                modifier = Modifier.size(22.dp),
             )
         }
     }

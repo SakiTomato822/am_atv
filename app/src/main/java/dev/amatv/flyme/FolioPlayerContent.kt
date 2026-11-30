@@ -120,6 +120,7 @@ internal fun FolioScrollingLyricsPanel(
 internal fun FolioNarrowNoLyricsContent(
     track: Track,
     lyricsState: LyricsState,
+    lyricsPreferred: Boolean,
     fg: Color,
     fg2: Color,
     isLight: Boolean,
@@ -131,11 +132,8 @@ internal fun FolioNarrowNoLyricsContent(
     modifier: Modifier = Modifier,
 ) {
     val fontFamily = LocalFolioFontFamily.current
-    val statusText = when {
-        lyricsState.isLoading -> stringResource(R.string.player_loading)
-        lyricsState.isTransientFailure -> stringResource(R.string.player_lyrics_load_failed)
-        else -> null
-    }
+    val statusText = noLyricsStatusResource(lyricsPreferred, lyricsState, unavailableResource = null)
+        ?.let { stringResource(it) }
     val metadata: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -227,6 +225,7 @@ internal fun FolioNoLyricsStateBox(
     track: Track,
     tier: FolioTier,
     lyricsState: LyricsState,
+    lyricsPreferred: Boolean,
     fg: Color,
     fg2: Color,
     pillBg: Color,
@@ -238,11 +237,7 @@ internal fun FolioNoLyricsStateBox(
     modifier: Modifier = Modifier,
 ) {
     val fontFamily = LocalFolioFontFamily.current
-    val statusText = when {
-        lyricsState.isLoading -> stringResource(R.string.player_loading)
-        lyricsState.isTransientFailure -> stringResource(R.string.player_lyrics_load_failed)
-        else -> stringResource(R.string.folio_player_no_lyrics)
-    }
+    val statusText = noLyricsStatusResource(lyricsPreferred, lyricsState)?.let { stringResource(it) }
 
     if (tier == FolioTier.Narrow) {
         BoxWithConstraints(
@@ -292,13 +287,15 @@ internal fun FolioNoLyricsStateBox(
                         )
                     }
                 }
-                Text(
-                    text = statusText,
-                    color = fg2,
-                    fontFamily = fontFamily,
-                    fontSize = 14.sp,
-                )
-                if (lyricsState.isTransientFailure) {
+                if (statusText != null) {
+                    Text(
+                        text = statusText,
+                        color = fg2,
+                        fontFamily = fontFamily,
+                        fontSize = 14.sp,
+                    )
+                }
+                if (lyricsPreferred && lyricsState.isTransientFailure) {
                     RetryLyricsPill(
                         fg = fg,
                         pillBg = pillBg,
@@ -314,14 +311,16 @@ internal fun FolioNoLyricsStateBox(
             contentAlignment = Alignment.CenterStart,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = statusText,
-                    color = fg2,
-                    fontFamily = fontFamily,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Normal,
-                )
-                if (lyricsState.isTransientFailure) {
+                if (statusText != null) {
+                    Text(
+                        text = statusText,
+                        color = fg2,
+                        fontFamily = fontFamily,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Normal,
+                    )
+                }
+                if (lyricsPreferred && lyricsState.isTransientFailure) {
                     RetryLyricsPill(
                         fg = fg,
                         pillBg = pillBg,

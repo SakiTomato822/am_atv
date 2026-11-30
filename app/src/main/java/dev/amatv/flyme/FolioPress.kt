@@ -5,6 +5,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
@@ -130,10 +131,12 @@ fun Modifier.folioPressable(
     lowPerformance: Boolean? = null,
     reducedMotion: Boolean? = null,
     interactionSource: MutableInteractionSource? = null,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val resolvedSource = interactionSource ?: remember { MutableInteractionSource() }
-    this
+    val feedback = this
         .folioPressFeedback(
             interactionSource = resolvedSource,
             enabled = enabled,
@@ -142,7 +145,8 @@ fun Modifier.folioPressable(
             lowPerformance = lowPerformance,
             reducedMotion = reducedMotion,
         )
-        .clickable(
+    if (onLongClick == null) {
+        feedback.clickable(
             interactionSource = resolvedSource,
             indication = null,
             enabled = enabled,
@@ -150,4 +154,16 @@ fun Modifier.folioPressable(
             role = role,
             onClick = onClick,
         )
+    } else {
+        feedback.combinedClickable(
+            interactionSource = resolvedSource,
+            indication = null,
+            enabled = enabled,
+            onClickLabel = onClickLabel,
+            role = role,
+            onLongClickLabel = onLongClickLabel,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
+    }
 }
