@@ -368,7 +368,7 @@ class FolioPlayerStateTest {
     }
 
     @Test
-    fun lyricsAvailabilityCoversPendingUnavailableFailedAndReady() {
+    fun lyricsAvailabilityCoversPendingUnavailableFailedAndReadyWithoutFlashingNone() {
         val pendingMismatched = resolveLyricsAvailability(
             hasCurrentTrack = true,
             trackCatalogId = "new-song",
@@ -381,11 +381,7 @@ class FolioPlayerStateTest {
         assertEquals(FolioLyricsAvailability.Pending, pendingMismatched)
         for (tier in FolioTier.entries) {
             for (posterPreferred in listOf(false, true)) {
-                val expected = when {
-                    tier == FolioTier.Narrow -> FolioPlayerDisplayState.None
-                    posterPreferred -> FolioPlayerDisplayState.Poster
-                    else -> FolioPlayerDisplayState.Lyrics
-                }
+                val expected = if (posterPreferred) FolioPlayerDisplayState.Poster else FolioPlayerDisplayState.Lyrics
                 assertEquals(
                     "tier=$tier posterPreferred=$posterPreferred",
                     expected,
@@ -419,14 +415,14 @@ class FolioPlayerStateTest {
             FolioPlayerDisplayState.Lyrics,
             resolvePlayerDisplayState(
                 FolioTier.Narrow, queueOpen = false, posterPreferred = false,
-                lyricsAvailability = pendingLoading, hasTimedLyrics = false, isMiniWindow = true,
+                lyricsAvailability = pendingLoading, hasTimedLyrics = false,
             ),
         )
         assertEquals(
             FolioPlayerDisplayState.Poster,
             resolveQueueUnderlayDisplayState(
                 FolioTier.Narrow, posterPreferred = true, lyricsAvailability = pendingLoading,
-                hasTimedLyrics = false, isMiniWindow = true,
+                hasTimedLyrics = false,
             ),
         )
 

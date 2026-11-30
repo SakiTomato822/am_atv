@@ -209,7 +209,7 @@ enum class FolioLyricsAvailability {
 /**
  * Resolves whether the current track's lyrics are still loading (`Pending`), loaded (`Ready`),
  * or confirmed absent/failed (`Unavailable`). Switching tracks stays `Pending` while waiting on a
- * new `Song` so each tier can choose its loading layout.
+ * new `Song` so the player keeps the selected lyrics or poster view.
  */
 fun resolveLyricsAvailability(
     hasCurrentTrack: Boolean,
@@ -247,12 +247,9 @@ fun resolvePlayerDisplayState(
     posterPreferred: Boolean,
     lyricsAvailability: FolioLyricsAvailability,
     hasTimedLyrics: Boolean,
-    isMiniWindow: Boolean = false,
 ): FolioPlayerDisplayState = when {
     queueOpen && tier != FolioTier.Ultrawide -> FolioPlayerDisplayState.Queue
-    lyricsAvailability == FolioLyricsAvailability.Unavailable ||
-        (isFullSizeNarrowPlayer(tier, isMiniWindow) && lyricsAvailability == FolioLyricsAvailability.Pending) ->
-        FolioPlayerDisplayState.None
+    lyricsAvailability == FolioLyricsAvailability.Unavailable -> FolioPlayerDisplayState.None
     posterPreferred && (hasTimedLyrics || lyricsAvailability == FolioLyricsAvailability.Pending) ->
         FolioPlayerDisplayState.Poster
     else -> FolioPlayerDisplayState.Lyrics
@@ -267,14 +264,12 @@ fun resolveQueueUnderlayDisplayState(
     posterPreferred: Boolean,
     lyricsAvailability: FolioLyricsAvailability,
     hasTimedLyrics: Boolean,
-    isMiniWindow: Boolean = false,
 ): FolioPlayerDisplayState = resolvePlayerDisplayState(
     tier = tier,
     queueOpen = false,
     posterPreferred = posterPreferred,
     lyricsAvailability = lyricsAvailability,
     hasTimedLyrics = hasTimedLyrics,
-    isMiniWindow = isMiniWindow,
 )
 
 fun resolvePlayerDisplayState(

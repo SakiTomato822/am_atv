@@ -242,21 +242,18 @@ internal fun BoxScope.FolioPlayerLayer(
             currentIdentity = currentIdentity,
         )
         val hasTimed = remember(displayedLines) { hasTimedLyrics(displayedLines) }
-        val isMiniWindow = LocalHostWindow.current?.mini == true
         val displayState = resolvePlayerDisplayState(
             tier = tierSpec.tier,
             queueOpen = queueOpen,
             posterPreferred = posterPreferred,
             lyricsAvailability = lyricsAvailability,
             hasTimedLyrics = hasTimed,
-            isMiniWindow = isMiniWindow,
         )
         val underlayDisplayState = resolveQueueUnderlayDisplayState(
             tier = tierSpec.tier,
             posterPreferred = posterPreferred,
             lyricsAvailability = lyricsAvailability,
             hasTimedLyrics = hasTimed,
-            isMiniWindow = isMiniWindow,
         )
         var lastNonQueueStyle by remember { mutableStateOf(settings.lyricStyle) }
         val effectiveStyle = resolveEffectiveBackgroundStyle(
@@ -424,7 +421,8 @@ internal fun BoxScope.FolioPlayerLayer(
             canSeek = canSeek,
             canSkipPrevious = canSkipPrevious,
             canSkipNext = canSkipNext,
-            lyricsState = if (isFullSizeNarrowPlayer(tierSpec.tier, isMiniWindow) &&
+            // Tracks without a lyrics lookup may still have the previous track's status in the store.
+            lyricsState = if (isFullSizeNarrowPlayer(tierSpec.tier, LocalHostWindow.current?.mini == true) &&
                 lyricsState.trackIdentity != currentIdentity) {
                 LyricsState()
             } else {
