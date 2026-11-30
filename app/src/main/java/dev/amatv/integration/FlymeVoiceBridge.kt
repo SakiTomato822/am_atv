@@ -245,8 +245,9 @@ internal class FlymeVoiceBridge(
             Log.w(TAG, "command=ignored (invalid semantic JSON)", error)
             return
         }
+        if (command is FlymeVoiceCommand.Ignored) return
         Log.i(TAG, "command=$command")
-        if (command !is FlymeVoiceCommand.Ignored) commands.trySend(command)
+        commands.trySend(command)
     }
 
     companion object {

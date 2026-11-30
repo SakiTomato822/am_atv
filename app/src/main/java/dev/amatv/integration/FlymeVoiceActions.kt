@@ -13,6 +13,7 @@ import dev.amatv.integration.FlymeVoiceCommand.Info
 import dev.amatv.integration.FlymeVoiceCommand.ListSource
 import dev.amatv.integration.FlymeVoiceCommand.Mode
 import dev.amatv.integration.FlymeVoiceCommand.Page
+import dev.amatv.integration.FlymeVoiceCommand.PersonalStation
 import dev.amatv.integration.FlymeVoiceCommand.Search
 import dev.amatv.integration.FlymeVoiceCommand.Seek
 import dev.amatv.integration.FlymeVoiceCommand.Style
@@ -95,6 +96,9 @@ internal fun MusicServices.startFlymeVoice(
                         lookupVoiceSearch(command, matched)
                     }
                 }
+            }
+            PersonalStation -> return@startWithFeedback playVoiceSelection(playback, "个人电台", announce) { matched ->
+                api.personalStationForVoice()?.let { voiceCollection(it, matched) }
             }
             is ListSource -> return@startWithFeedback playVoiceSelection(playback, command.label, announce) { matched ->
                 when (command) {
