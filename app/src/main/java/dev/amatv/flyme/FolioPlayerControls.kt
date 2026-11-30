@@ -198,6 +198,8 @@ internal fun FolioPlayerHeader(
         accentColor = accentColor,
         defaultFg = headerColors.fg,
     )
+    val narrowNoLyrics = isFullSizeNarrowPlayer(tierSpec.tier, LocalHostWindow.current?.mini == true) &&
+        displayState == FolioPlayerDisplayState.None
     val collapsedMode = resolveCollapsedHeaderTitleMode(tierSpec.tier, displayState)
     val targetTitleAlpha = if (!controlsExpanded && collapsedMode != FolioCollapsedHeaderTitleMode.None) 1f else 0f
     val collapsedAlpha = if (LocalFolioLowPerformance.current) targetTitleAlpha else animateFloatAsState(
@@ -391,7 +393,7 @@ internal fun FolioPlayerHeader(
                     )
                     .clip(CircleShape)
                     .folioPressable(
-                        enabled = hasTimedLyrics,
+                        enabled = hasTimedLyrics || narrowNoLyrics,
                         compact = true,
                         isLight = headerGlassLight,
                         role = Role.Button,
@@ -402,7 +404,11 @@ internal fun FolioPlayerHeader(
             ) {
                 Text(
                     text = "Tt",
-                    color = headerTint.copy(alpha = if (hasTimedLyrics) 1f else 0.36f),
+                    color = headerTint.copy(alpha = when {
+                        narrowNoLyrics -> 0.30f
+                        hasTimedLyrics -> 1f
+                        else -> 0.36f
+                    }),
                     fontFamily = fontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
@@ -1465,6 +1471,53 @@ internal fun FolioPlayerExpandedControls(
 }
 
 @Composable
+internal fun FolioNarrowNoLyricsControls(
+    tierSpec: FolioPlayerTierSpec,
+    positionState: State<Long>,
+    durationMs: Long,
+    canSeek: Boolean,
+    isLiveStream: Boolean,
+    playWhenReady: Boolean,
+    canSkipPrevious: Boolean,
+    canSkipNext: Boolean,
+    isLight: Boolean,
+    fg: Color,
+    fg2: Color,
+    onSeekTo: (Long) -> Unit,
+    onOpenLyricsSettings: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onToggleQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SeekSection(positionState, durationMs, canSeek, isLiveStream, fg, fg2, onSeekTo)
+        TransportRow(
+            tierSpec = tierSpec,
+            lyricsDisplayActive = false,
+            queueOpen = false,
+            playWhenReady = playWhenReady,
+            canSkipPrevious = canSkipPrevious,
+            canSkipNext = canSkipNext,
+            fg = fg,
+            playBg = fg,
+            playFg = if (isLight) Color.White else Color(0xFF17151C),
+            sideBg = Color.Transparent,
+            playEnabled = true,
+            onOpenLyricsSettings = onOpenLyricsSettings,
+            onPrevious = onPrevious,
+            onPlayPause = onPlayPause,
+            onNext = onNext,
+            onToggleQueue = onToggleQueue,
+            horizontalSpacing = null,
+            modifier = Modifier.fillMaxWidth(),
+            flat = true,
+        )
+    }
+}
+
+@Composable
 private fun TransportRow(
     tierSpec: FolioPlayerTierSpec,
     lyricsDisplayActive: Boolean,
@@ -1484,6 +1537,7 @@ private fun TransportRow(
     onToggleQueue: () -> Unit,
     horizontalSpacing: Dp?,
     modifier: Modifier = Modifier,
+    flat: Boolean = false,
 ) {
     val fontFamily = LocalFolioFontFamily.current
     val anchors = LocalFolioPlayerAnchors.current
@@ -1492,15 +1546,8 @@ private fun TransportRow(
     val playFill = accent.compositeOver(playBg)
     val playIcon = if (accent.alpha > 0f) controlAccentForeground(playFill) else playFg
     val translateCd = stringResource(R.string.player_lyrics_display_settings)
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (horizontalSpacing != null) {
-            Arrangement.spacedBy(horizontalSpacing)
-        } else {
-            Arrangement.SpaceBetween
-        },
-    ) {
+    val playSize = if (flat) 70.dp else tierSpec.pp
+    val lyricsSettings: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .size(tierSpec.pib)
@@ -1520,13 +1567,14 @@ private fun TransportRow(
         ) {
             Text(
                 text = stringResource(R.string.folio_player_translate_short),
-                color = fg.copy(alpha = if (lyricsDisplayActive) 1f else 0.45f),
+                color = fg.copy(alpha = if (flat) 0.30f else if (lyricsDisplayActive) 1f else 0.45f),
                 fontFamily = fontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 17.sp,
             )
         }
-
+    }
+    val previous: @Composable () -> Unit = {
         PlayerIconPillButton(
             icon = Icons.Rounded.SkipPrevious,
             contentDescription = stringResource(R.string.player_previous_track),
@@ -1534,13 +1582,15 @@ private fun TransportRow(
             iconTint = fg,
             bg = sideBg,
             border = Color.Transparent,
+            iconSize = if (flat) 34.dp else tierSpec.rd * 0.46f,
             enabled = canSkipPrevious,
             onClick = onPrevious,
         )
-
+    }
+    val playPause: @Composable () -> Unit = {
         Box(
             modifier = Modifier
-                .size(tierSpec.pp)
+                .size(playSize)
                 .clip(CircleShape)
                 .background(playFill)
                 .folioPressable(
@@ -1555,10 +1605,11 @@ private fun TransportRow(
             FolioAnimatedPlayPauseIcon(
                 playWhenReady = playWhenReady,
                 tint = playIcon,
-                modifier = Modifier.size(tierSpec.pp * 0.48f),
+                modifier = Modifier.size(playSize * 0.48f),
             )
         }
-
+    }
+    val next: @Composable () -> Unit = {
         PlayerIconPillButton(
             icon = Icons.Rounded.SkipNext,
             contentDescription = stringResource(R.string.player_next_track),
@@ -1566,10 +1617,12 @@ private fun TransportRow(
             iconTint = fg,
             bg = sideBg,
             border = Color.Transparent,
+            iconSize = if (flat) 34.dp else tierSpec.rd * 0.46f,
             enabled = canSkipNext,
             onClick = onNext,
         )
-
+    }
+    val queue: @Composable () -> Unit = {
         PlayerIconPillButton(
             icon = Icons.AutoMirrored.Rounded.QueueMusic,
             contentDescription = stringResource(R.string.player_queue),
@@ -1580,6 +1633,43 @@ private fun TransportRow(
             onClick = onToggleQueue,
             modifier = Modifier.onPlaced { anchors?.queueButtonCoords = it },
         )
+    }
+
+    if (flat) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
+            ) {
+                previous()
+                playPause()
+                next()
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                lyricsSettings()
+                queue()
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (horizontalSpacing != null) {
+                Arrangement.spacedBy(horizontalSpacing)
+            } else {
+                Arrangement.SpaceBetween
+            },
+        ) {
+            lyricsSettings()
+            previous()
+            playPause()
+            next()
+            queue()
+        }
     }
 }
 
@@ -1719,6 +1809,7 @@ private fun PlayerIconPillButton(
     dimDisabled: Boolean = true,
     useGlass: Boolean = false,
     glassIsLight: Boolean = false,
+    iconSize: Dp = size * 0.46f,
 ) {
     val alpha = if (enabled || !dimDisabled) 1f else 0.36f
     val resolvedLight = if (useGlass) glassIsLight else LocalFolioPalette.current.isLight
@@ -1749,7 +1840,7 @@ private fun PlayerIconPillButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = iconTint.copy(alpha = iconTint.alpha * alpha),
-            modifier = Modifier.size(size * 0.46f),
+            modifier = Modifier.size(iconSize),
         )
     }
 }
@@ -1761,6 +1852,8 @@ private fun AddToLibraryIconButton(
     size: Dp,
     iconTint: Color,
     onClick: () -> Unit,
+    useGlass: Boolean = false,
+    glassIsLight: Boolean = false,
 ) {
     PlayerIconPillButton(
         icon = if (isInLibrary) Icons.Rounded.Check else Icons.Rounded.Add,
@@ -1774,6 +1867,8 @@ private fun AddToLibraryIconButton(
         enabled = !inProgress && !isInLibrary,
         dimDisabled = inProgress,
         onClick = onClick,
+        useGlass = useGlass,
+        glassIsLight = glassIsLight,
     )
 }
 
@@ -1785,6 +1880,8 @@ private fun FavoriteIconButton(
     favoriteAccent: Color,
     defaultTint: Color,
     onClick: () -> Unit,
+    useGlass: Boolean = false,
+    glassIsLight: Boolean = false,
 ) {
     PlayerIconPillButton(
         icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -1797,7 +1894,45 @@ private fun FavoriteIconButton(
         border = Color.Transparent,
         enabled = !inProgress,
         onClick = onClick,
+        useGlass = useGlass,
+        glassIsLight = glassIsLight,
     )
+}
+
+@Composable
+internal fun FolioNoLyricsTrackActions(
+    isInLibrary: Boolean,
+    isFavorite: Boolean,
+    libraryInProgress: Boolean,
+    favoriteInProgress: Boolean,
+    fg: Color,
+    favoriteAccent: Color,
+    isLight: Boolean,
+    onToggleLibrary: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    val accent = LocalFolioControlAccent.current?.value ?: Color.Transparent
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AddToLibraryIconButton(
+            isInLibrary = isInLibrary,
+            inProgress = libraryInProgress,
+            size = 36.dp,
+            iconTint = fg,
+            onClick = onToggleLibrary,
+            useGlass = true,
+            glassIsLight = isLight,
+        )
+        FavoriteIconButton(
+            isFavorite = isFavorite,
+            inProgress = favoriteInProgress,
+            size = 36.dp,
+            favoriteAccent = if (accent.alpha > 0f) accent.compositeOver(fg) else favoriteAccent,
+            defaultTint = fg,
+            onClick = onToggleFavorite,
+            useGlass = true,
+            glassIsLight = isLight,
+        )
+    }
 }
 
 private enum class FolioLyricsLanguagePicker {

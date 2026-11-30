@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -110,6 +112,112 @@ internal fun FolioScrollingLyricsPanel(
                 onReveal = onReveal,
                 onLineSeek = onLineSeek,
             )
+        }
+    }
+}
+
+@Composable
+internal fun FolioNarrowNoLyricsContent(
+    track: Track,
+    lyricsState: LyricsState,
+    fg: Color,
+    fg2: Color,
+    isLight: Boolean,
+    pullHandle: Modifier,
+    onOpenAlbum: () -> Unit,
+    onOpenArtist: () -> Unit,
+    onRetryLyrics: () -> Unit,
+    trackActions: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val fontFamily = LocalFolioFontFamily.current
+    val statusText = when {
+        lyricsState.isLoading -> stringResource(R.string.player_loading)
+        lyricsState.isTransientFailure -> stringResource(R.string.player_lyrics_load_failed)
+        else -> null
+    }
+    val metadata: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy((-4).dp),
+            ) {
+                FolioMarqueeTrackTitle(
+                    track = track,
+                    color = fg,
+                    fontFamily = fontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 22.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FolioExpandedSubtitle(
+                    artist = track.artist,
+                    album = track.album,
+                    color = fg2,
+                    fontSize = 16.sp,
+                    onOpenArtist = onOpenArtist,
+                    onOpenAlbum = onOpenAlbum,
+                    resetKey = track.id,
+                )
+            }
+            trackActions()
+        }
+    }
+    SubcomposeLayout(modifier.fillMaxSize()) { constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val titleGap = 22.dp.roundToPx()
+        // Reserve room for both track actions if the available height leaves a very small cover.
+        val minimumMetaWidth = 88.dp.roundToPx().coerceAtMost(width)
+        val status = if (statusText != null) {
+            val statusWidth = (width + minimumMetaWidth) / 2
+            subcompose("status") {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(text = statusText, color = fg2, fontFamily = fontFamily, fontSize = 14.sp)
+                    if (lyricsState.isTransientFailure) {
+                        val pillBg = Color.White.copy(alpha = if (isLight) 0.82f else 0.14f)
+                        val pillBorder = if (isLight) Color(0xFF17151C).copy(alpha = 0.12f)
+                            else Color.White.copy(alpha = 0.22f)
+                        RetryLyricsPill(fg, pillBg, pillBorder, onRetryLyrics)
+                    }
+                }
+            }.single().measure(Constraints(maxWidth = statusWidth))
+        } else {
+            null
+        }
+        val fullWidthMeta = subcompose("metadata", metadata).single().measure(Constraints(maxWidth = width))
+        val coverSide = (height - fullWidthMeta.height - (status?.height ?: 0) - titleGap).coerceIn(0, width)
+        val cover = subcompose("cover") {
+            val shape = RoundedCornerShape(12.dp)
+            FolioArtwork(
+                track = track,
+                shape = shape,
+                showLoadingShimmer = true,
+                showTrackSwitchGlass = true,
+                modifier = Modifier
+                    .size(coverSide.toDp())
+                    .folioTrackSwitchCover()
+                    .shadow(20.dp, shape)
+                    .then(pullHandle),
+            )
+        }.single().measure(Constraints.fixed(coverSide, coverSide))
+        val metaWidth = coverSide.coerceAtLeast(minimumMetaWidth)
+        val meta = if (metaWidth == width) fullWidthMeta else {
+            subcompose("compact metadata", metadata).single().measure(Constraints(maxWidth = metaWidth))
+        }
+        layout(width, height) {
+            cover.placeRelative((width - coverSide) / 2, 0)
+            val metaStart = (width - meta.width) / 2
+            val metaTop = coverSide + if (coverSide > 0) titleGap else 0
+            meta.placeRelative(metaStart, metaTop)
+            status?.placeRelative(metaStart, metaTop + meta.height)
         }
     }
 }

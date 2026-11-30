@@ -209,7 +209,7 @@ enum class FolioLyricsAvailability {
 /**
  * Resolves whether the current track's lyrics are still loading (`Pending`), loaded (`Ready`),
  * or confirmed absent/failed (`Unavailable`). Switching tracks stays `Pending` while waiting on a
- * new `Song` so the player preserves the user's selected lyrics/poster view instead of flashing `None`.
+ * new `Song` so each tier can choose its loading layout.
  */
 fun resolveLyricsAvailability(
     hasCurrentTrack: Boolean,
@@ -237,6 +237,9 @@ fun resolveLyricsAvailability(
     }
 }
 
+internal fun isFullSizeNarrowPlayer(tier: FolioTier, isMiniWindow: Boolean): Boolean =
+    tier == FolioTier.Narrow && !isMiniWindow
+
 /** Resolves the primary content state from H5 `sync()` / `s-lyrics|s-poster|s-queue|s-none`. */
 fun resolvePlayerDisplayState(
     tier: FolioTier,
@@ -244,9 +247,12 @@ fun resolvePlayerDisplayState(
     posterPreferred: Boolean,
     lyricsAvailability: FolioLyricsAvailability,
     hasTimedLyrics: Boolean,
+    isMiniWindow: Boolean = false,
 ): FolioPlayerDisplayState = when {
     queueOpen && tier != FolioTier.Ultrawide -> FolioPlayerDisplayState.Queue
-    lyricsAvailability == FolioLyricsAvailability.Unavailable -> FolioPlayerDisplayState.None
+    lyricsAvailability == FolioLyricsAvailability.Unavailable ||
+        (isFullSizeNarrowPlayer(tier, isMiniWindow) && lyricsAvailability == FolioLyricsAvailability.Pending) ->
+        FolioPlayerDisplayState.None
     posterPreferred && (hasTimedLyrics || lyricsAvailability == FolioLyricsAvailability.Pending) ->
         FolioPlayerDisplayState.Poster
     else -> FolioPlayerDisplayState.Lyrics
@@ -261,12 +267,14 @@ fun resolveQueueUnderlayDisplayState(
     posterPreferred: Boolean,
     lyricsAvailability: FolioLyricsAvailability,
     hasTimedLyrics: Boolean,
+    isMiniWindow: Boolean = false,
 ): FolioPlayerDisplayState = resolvePlayerDisplayState(
     tier = tier,
     queueOpen = false,
     posterPreferred = posterPreferred,
     lyricsAvailability = lyricsAvailability,
     hasTimedLyrics = hasTimedLyrics,
+    isMiniWindow = isMiniWindow,
 )
 
 fun resolvePlayerDisplayState(
@@ -392,13 +400,10 @@ fun showCollapsedCapsuleArtwork(
 fun alwaysOpenControls(
     tier: FolioTier,
     style: LyricBackgroundStyle,
-    hasLyricsOrPending: Boolean,
     displayState: FolioPlayerDisplayState,
 ): Boolean {
     val flowUltrawide = style == LyricBackgroundStyle.Flow && tier == FolioTier.Ultrawide
-    val narrowNoLyrics = tier == FolioTier.Narrow &&
-        !hasLyricsOrPending &&
-        displayState != FolioPlayerDisplayState.Queue
+    val narrowNoLyrics = tier == FolioTier.Narrow && displayState == FolioPlayerDisplayState.None
     return flowUltrawide || narrowNoLyrics
 }
 
