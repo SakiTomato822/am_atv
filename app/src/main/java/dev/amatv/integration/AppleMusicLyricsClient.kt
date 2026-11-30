@@ -173,7 +173,7 @@ class AppleMusicLyricsClient(
             pronunciationLocale = localization.pronunciationLocale,
             includeTranslations = localization.includeTranslations,
             includePronunciations = localization.includePronunciations,
-        ).withoutChineseToChineseTranslations(localization.locale)
+        )
     }
 
     /** The base document always owns timing, agents and background-vocal structure. */
@@ -395,10 +395,10 @@ internal object AppleTtmlParser {
     )
 
     fun parse(ttml: String, includeTranslations: Boolean = false): List<LyricLine> =
-        parseDocument(
-            ttml = ttml,
+        parse(
+            canonicalTtml = ttml,
+            localizationTtml = null,
             translationLocale = Locale.getDefault(),
-            pronunciationLocale = Locale.getDefault(),
             includeTranslations = includeTranslations,
             includePronunciations = true,
         )
@@ -410,6 +410,7 @@ internal object AppleTtmlParser {
         pronunciationLocale: Locale = translationLocale,
         includeTranslations: Boolean,
         includePronunciations: Boolean,
+        simplify: (String) -> String = ChineseText::simplified,
     ): List<LyricLine> {
         val canonical = parseDocument(
             ttml = canonicalTtml,
@@ -420,7 +421,15 @@ internal object AppleTtmlParser {
         )
         if (canonical.isEmpty() || localizationTtml.isNullOrBlank() ||
             (!includeTranslations && !includePronunciations)
-        ) return canonical
+        ) {
+            if (!includeTranslations) return canonical
+            return canonical.map { line ->
+                line.copy(
+                    translation = distinctTranslation(line.text, simplify, line.translation),
+                    backgroundTranslation = distinctTranslation(line.backgroundText, simplify, line.backgroundTranslation),
+                )
+            }
+        }
 
         val localizedLines = parseDocument(
             ttml = localizationTtml,
@@ -462,14 +471,13 @@ internal object AppleTtmlParser {
                         localizedLine?.backgroundPronunciationWords.orEmpty()
                     },
                 ),
-                translation = translation?.mainText
-                    ?.takeUnless { it.normalizedLyricText() == line.text.normalizedLyricText() }
-                    ?: localizedLine?.translation
-                    ?: line.translation,
-                backgroundTranslation = translation?.backgroundText
-                    ?.takeUnless { it.normalizedLyricText() == line.backgroundText.normalizedLyricText() }
-                    ?: localizedLine?.backgroundTranslation
-                    ?: line.backgroundTranslation,
+                translation = distinctTranslation(
+                    line.text, simplify, translation?.mainText, localizedLine?.translation, line.translation,
+                ),
+                backgroundTranslation = distinctTranslation(
+                    line.backgroundText, simplify,
+                    translation?.backgroundText, localizedLine?.backgroundTranslation, line.backgroundTranslation,
+                ),
                 pronunciationText = pronunciation?.mainText
                     ?.takeUnless { it.normalizedLyricText() == line.text.normalizedLyricText() }
                     ?: localizedLine?.pronunciationText
@@ -686,8 +694,7 @@ internal object AppleTtmlParser {
             pronunciationByBegin = bgPronunciationByBegin,
         )
 
-        val resolvedTranslation = (translation?.mainText ?: inlineTranslation)
-            ?.takeUnless { it.normalizedLyricText() == fullMainText.normalizedLyricText() }
+        val resolvedTranslation = translation?.mainText ?: inlineTranslation
         val resolvedBgTranslation = translation?.backgroundText
         val resolvedPronunciationText = (pronunciation?.mainText ?: inlinePronunciation)
             ?.takeUnless { it.normalizedLyricText() == fullMainText.normalizedLyricText() }
@@ -1155,6 +1162,26 @@ internal object AppleTtmlParser {
     private fun String.normalizedLyricText(): String =
         lowercase(Locale.ROOT).filterNot(Char::isWhitespace).trim('(', ')', '（', '）')
 
+    // Unicode White_Space (separators, ASCII whitespace and NEL), punctuation and symbols.
+    private val translationIgnoredCharacters = Regex("""[\p{Z}\p{P}\p{S}\u0009-\u000D\u0085]""")
+
+    private fun distinctTranslation(
+        original: String,
+        simplify: (String) -> String,
+        vararg candidates: String?,
+    ): String? {
+        var normalizedOriginal: String? = null
+        for (candidate in candidates) {
+            if (candidate == null) continue
+            val source = normalizedOriginal ?: normalizedTranslationText(original, simplify).also { normalizedOriginal = it }
+            if (normalizedTranslationText(candidate, simplify) != source) return candidate
+        }
+        return null
+    }
+
+    private fun normalizedTranslationText(text: String, simplify: (String) -> String): String =
+        simplify(text).lowercase(Locale.ROOT).replace(translationIgnoredCharacters, "")
+
     private data class LocaleParts(val language: String, val script: String, val region: String)
 
     private fun localeParts(tag: String): LocaleParts {
@@ -1351,35 +1378,5 @@ internal object AppleTtmlParser {
         }
         return (seconds * 1_000.0).toLong()
     }
-}
-
-/**
- * Apple "translates" Chinese lyrics into the other Chinese script (Traditional into Simplified
- * and back). A Chinese reader gains nothing from that line, so drop it for Chinese lines.
- * Japanese lines (kanji with kana) and other languages keep their translation.
- */
-internal fun List<LyricLine>.withoutChineseToChineseTranslations(translationLocale: Locale): List<LyricLine> {
-    if (translationLocale.language != "zh") return this
-    return map { line ->
-        val main = line.translation?.takeUnless { isChineseLyric(line.text) }
-        val background = line.backgroundTranslation?.takeUnless { isChineseLyric(line.backgroundText) }
-        if (main == line.translation && background == line.backgroundTranslation) line
-        else line.copy(translation = main, backgroundTranslation = background)
-    }
-}
-
-/** Mostly Han characters, and no kana or hangul (those would make it Japanese or Korean). */
-internal fun isChineseLyric(text: String): Boolean {
-    var han = 0
-    var letters = 0
-    for (char in text) {
-        when (Character.UnicodeScript.of(char.code)) {
-            Character.UnicodeScript.HAN -> { han++; letters++ }
-            Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
-            Character.UnicodeScript.HANGUL -> return false
-            else -> if (char.isLetter()) letters++
-        }
-    }
-    return han > 0 && han * 2 >= letters
 }
 
