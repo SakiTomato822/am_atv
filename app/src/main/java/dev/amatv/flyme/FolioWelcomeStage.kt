@@ -277,7 +277,7 @@ internal fun SharedDemoPlayerStage(
                     lowPerformance = lowPerformance,
                     reducedMotion = reducedMotion,
                     controlsExpanded = true,
-                    alwaysOpen = alwaysOpenControls(tierSpec.tier, style, true, displayState),
+                    alwaysOpen = alwaysOpenControls(tierSpec.tier, style, displayState),
                     tierSpec = tierSpec,
                     displayState = displayState,
                     underlayDisplayState = displayState,

@@ -122,13 +122,13 @@ class FolioPlayerStateTest {
 
     @Test
     fun alwaysOpenControlsFollowsFlowAndNoLyricsRules() {
-        assertFalse(alwaysOpenControls(FolioTier.Wide, LyricBackgroundStyle.Flow, hasLyricsOrPending = true, FolioPlayerDisplayState.Lyrics))
-        assertFalse(alwaysOpenControls(FolioTier.Medium, LyricBackgroundStyle.Flow, hasLyricsOrPending = true, FolioPlayerDisplayState.Lyrics))
-        assertTrue(alwaysOpenControls(FolioTier.Ultrawide, LyricBackgroundStyle.Flow, hasLyricsOrPending = true, FolioPlayerDisplayState.Lyrics))
-        assertFalse(alwaysOpenControls(FolioTier.Short, LyricBackgroundStyle.Flow, hasLyricsOrPending = true, FolioPlayerDisplayState.Lyrics))
-        assertFalse(alwaysOpenControls(FolioTier.Wide, LyricBackgroundStyle.Soak, hasLyricsOrPending = true, FolioPlayerDisplayState.Lyrics))
-        assertTrue(alwaysOpenControls(FolioTier.Narrow, LyricBackgroundStyle.Soak, hasLyricsOrPending = false, FolioPlayerDisplayState.None))
-        assertFalse(alwaysOpenControls(FolioTier.Narrow, LyricBackgroundStyle.Soak, hasLyricsOrPending = false, FolioPlayerDisplayState.Queue))
+        assertFalse(alwaysOpenControls(FolioTier.Wide, LyricBackgroundStyle.Flow, FolioPlayerDisplayState.Lyrics))
+        assertFalse(alwaysOpenControls(FolioTier.Medium, LyricBackgroundStyle.Flow, FolioPlayerDisplayState.Lyrics))
+        assertTrue(alwaysOpenControls(FolioTier.Ultrawide, LyricBackgroundStyle.Flow, FolioPlayerDisplayState.Lyrics))
+        assertFalse(alwaysOpenControls(FolioTier.Short, LyricBackgroundStyle.Flow, FolioPlayerDisplayState.Lyrics))
+        assertFalse(alwaysOpenControls(FolioTier.Wide, LyricBackgroundStyle.Soak, FolioPlayerDisplayState.Lyrics))
+        assertTrue(alwaysOpenControls(FolioTier.Narrow, LyricBackgroundStyle.Soak, FolioPlayerDisplayState.None))
+        assertFalse(alwaysOpenControls(FolioTier.Narrow, LyricBackgroundStyle.Soak, FolioPlayerDisplayState.Queue))
     }
 
     @Test
@@ -360,6 +360,14 @@ class FolioPlayerStateTest {
     }
 
     @Test
+    fun fullSizeNarrowLayoutExcludesMiniWindowsAndOtherTiers() {
+        for (tier in FolioTier.entries) {
+            assertEquals(tier == FolioTier.Narrow, isFullSizeNarrowPlayer(tier, isMiniWindow = false))
+            assertFalse(isFullSizeNarrowPlayer(tier, isMiniWindow = true))
+        }
+    }
+
+    @Test
     fun lyricsAvailabilityCoversPendingUnavailableFailedAndReadyWithoutFlashingNone() {
         val pendingMismatched = resolveLyricsAvailability(
             hasCurrentTrack = true,
@@ -371,14 +379,19 @@ class FolioPlayerStateTest {
             currentIdentity = "new-song",
         )
         assertEquals(FolioLyricsAvailability.Pending, pendingMismatched)
-        assertEquals(
-            FolioPlayerDisplayState.Poster,
-            resolvePlayerDisplayState(FolioTier.Narrow, queueOpen = false, posterPreferred = true, lyricsAvailability = pendingMismatched, hasTimedLyrics = false),
-        )
-        assertEquals(
-            FolioPlayerDisplayState.Lyrics,
-            resolvePlayerDisplayState(FolioTier.Narrow, queueOpen = false, posterPreferred = false, lyricsAvailability = pendingMismatched, hasTimedLyrics = false),
-        )
+        for (tier in FolioTier.entries) {
+            for (posterPreferred in listOf(false, true)) {
+                val expected = if (posterPreferred) FolioPlayerDisplayState.Poster else FolioPlayerDisplayState.Lyrics
+                assertEquals(
+                    "tier=$tier posterPreferred=$posterPreferred",
+                    expected,
+                    resolvePlayerDisplayState(
+                        tier, queueOpen = false, posterPreferred = posterPreferred,
+                        lyricsAvailability = pendingMismatched, hasTimedLyrics = false,
+                    ),
+                )
+            }
+        }
 
         val pendingLoading = resolveLyricsAvailability(
             hasCurrentTrack = true,
@@ -390,6 +403,28 @@ class FolioPlayerStateTest {
             currentIdentity = "new-song",
         )
         assertEquals(FolioLyricsAvailability.Pending, pendingLoading)
+        assertEquals(
+            FolioPlayerDisplayState.Queue,
+            resolvePlayerDisplayState(
+                FolioTier.Narrow, queueOpen = true, posterPreferred = false,
+                lyricsAvailability = pendingLoading, hasTimedLyrics = false,
+            ),
+        )
+
+        assertEquals(
+            FolioPlayerDisplayState.Lyrics,
+            resolvePlayerDisplayState(
+                FolioTier.Narrow, queueOpen = false, posterPreferred = false,
+                lyricsAvailability = pendingLoading, hasTimedLyrics = false,
+            ),
+        )
+        assertEquals(
+            FolioPlayerDisplayState.Poster,
+            resolveQueueUnderlayDisplayState(
+                FolioTier.Narrow, posterPreferred = true, lyricsAvailability = pendingLoading,
+                hasTimedLyrics = false,
+            ),
+        )
 
         val unavailable = resolveLyricsAvailability(
             hasCurrentTrack = true,

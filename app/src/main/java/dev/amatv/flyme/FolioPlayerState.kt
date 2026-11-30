@@ -209,7 +209,7 @@ enum class FolioLyricsAvailability {
 /**
  * Resolves whether the current track's lyrics are still loading (`Pending`), loaded (`Ready`),
  * or confirmed absent/failed (`Unavailable`). Switching tracks stays `Pending` while waiting on a
- * new `Song` so the player preserves the user's selected lyrics/poster view instead of flashing `None`.
+ * new `Song` so the player keeps the selected lyrics or poster view.
  */
 fun resolveLyricsAvailability(
     hasCurrentTrack: Boolean,
@@ -236,6 +236,9 @@ fun resolveLyricsAvailability(
         LyricsLoadPhase.Failed -> FolioLyricsAvailability.Unavailable
     }
 }
+
+internal fun isFullSizeNarrowPlayer(tier: FolioTier, isMiniWindow: Boolean): Boolean =
+    tier == FolioTier.Narrow && !isMiniWindow
 
 /** Resolves the primary content state from H5 `sync()` / `s-lyrics|s-poster|s-queue|s-none`. */
 fun resolvePlayerDisplayState(
@@ -392,13 +395,10 @@ fun showCollapsedCapsuleArtwork(
 fun alwaysOpenControls(
     tier: FolioTier,
     style: LyricBackgroundStyle,
-    hasLyricsOrPending: Boolean,
     displayState: FolioPlayerDisplayState,
 ): Boolean {
     val flowUltrawide = style == LyricBackgroundStyle.Flow && tier == FolioTier.Ultrawide
-    val narrowNoLyrics = tier == FolioTier.Narrow &&
-        !hasLyricsOrPending &&
-        displayState != FolioPlayerDisplayState.Queue
+    val narrowNoLyrics = tier == FolioTier.Narrow && displayState == FolioPlayerDisplayState.None
     return flowUltrawide || narrowNoLyrics
 }
 

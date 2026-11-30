@@ -85,6 +85,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import dev.amatv.AmAtvApplication
 import dev.amatv.BuildConfig
+import dev.amatv.LocalHostWindow
 import dev.amatv.R
 import dev.amatv.core.LibraryNotice
 import dev.amatv.core.LyricsState
@@ -268,7 +269,6 @@ internal fun BoxScope.FolioPlayerLayer(
         val alwaysOpen = alwaysOpenControls(
             tier = tierSpec.tier,
             style = effectiveStyle,
-            hasLyricsOrPending = lyricsAvailability != FolioLyricsAvailability.Unavailable,
             displayState = displayState,
         )
         val controlsExpanded = areControlsExpanded(
@@ -421,7 +421,13 @@ internal fun BoxScope.FolioPlayerLayer(
             canSeek = canSeek,
             canSkipPrevious = canSkipPrevious,
             canSkipNext = canSkipNext,
-            lyricsState = lyricsState,
+            // Tracks without a lyrics lookup may still have the previous track's status in the store.
+            lyricsState = if (isFullSizeNarrowPlayer(tierSpec.tier, LocalHostWindow.current?.mini == true) &&
+                lyricsState.trackIdentity != currentIdentity) {
+                LyricsState()
+            } else {
+                lyricsState
+            },
             queueSnapshot = queueSnapshot,
             active = open && playbackState.hasCurrentTrack,
             queueOpen = queueOpen,
@@ -856,6 +862,11 @@ internal fun FolioNowPlayingSurface(
 
                         Spacer(Modifier.height(8.dp))
 
+                        val fullSizeNarrow = isFullSizeNarrowPlayer(tierSpec.tier, LocalHostWindow.current?.mini == true)
+                        val narrowNoLyrics = fullSizeNarrow &&
+                            displayState == FolioPlayerDisplayState.None
+                        val noLyricsInset = 26.dp - tierSpec.horizontalPad
+
                         // Main content body tailored to each tier
                         val overlayControlsInBody = tierSpec.tier == FolioTier.Wide && !alwaysOpen
                         var wideCardHeightPx by remember { mutableIntStateOf(0) }
@@ -1029,6 +1040,34 @@ internal fun FolioNowPlayingSurface(
                                         onRetryLyrics = callbacks.onRetryLyrics,
                                         onOpenAlbum = callbacks.onOpenAlbum,
                                         onOpenArtist = callbacks.onOpenArtist,
+                                        fullSizeNarrow = fullSizeNarrow,
+                                        narrowNoLyricsContent = {
+                                            FolioNarrowNoLyricsContent(
+                                                track = displayedTrack,
+                                                lyricsState = lyricsState,
+                                                fg = fg,
+                                                fg2 = fg2,
+                                                isLight = isLight,
+                                                pullHandle = pullHandle,
+                                                onOpenAlbum = callbacks.onOpenAlbum,
+                                                onOpenArtist = callbacks.onOpenArtist,
+                                                onRetryLyrics = callbacks.onRetryLyrics,
+                                                trackActions = {
+                                                    FolioNoLyricsTrackActions(
+                                                        isInLibrary = isInLibrary,
+                                                        isFavorite = isFavorite,
+                                                        libraryInProgress = libraryInProgress,
+                                                        favoriteInProgress = favoriteInProgress,
+                                                        fg = fg,
+                                                        favoriteAccent = accent,
+                                                        isLight = isLight,
+                                                        onToggleLibrary = callbacks.onToggleLibrary,
+                                                        onToggleFavorite = callbacks.onToggleFavorite,
+                                                    )
+                                                },
+                                                modifier = Modifier.padding(horizontal = noLyricsInset),
+                                            )
+                                        },
                                     )
                                 }
 
@@ -1090,8 +1129,29 @@ internal fun FolioNowPlayingSurface(
                             }
                         }
 
-                        // Bottom controls slot for Narrow / Medium / non-overlay Wide
-                        if (tierSpec.tier != FolioTier.Ultrawide && !overlayControlsInBody) {
+                        if (narrowNoLyrics) {
+                            Spacer(Modifier.height(10.dp))
+                            FolioNarrowNoLyricsControls(
+                                tierSpec = tierSpec,
+                                positionState = positionState,
+                                durationMs = durationMs,
+                                canSeek = canSeek,
+                                isLiveStream = isLiveStream,
+                                playWhenReady = playWhenReady,
+                                canSkipPrevious = canSkipPrevious,
+                                canSkipNext = canSkipNext,
+                                isLight = isLight,
+                                fg = fg,
+                                fg2 = fg2,
+                                onSeekTo = callbacks.onSeekTo,
+                                onOpenLyricsSettings = callbacks.onOpenLyricsSettings,
+                                onPrevious = callbacks.onPrevious,
+                                onPlayPause = callbacks.onPlayPause,
+                                onNext = callbacks.onNext,
+                                onToggleQueue = callbacks.onToggleQueue,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = noLyricsInset),
+                            )
+                        } else if (tierSpec.tier != FolioTier.Ultrawide && !overlayControlsInBody) {
                             Spacer(Modifier.height(10.dp))
                             renderControlsSlot(Modifier.fillMaxWidth(), 464.dp, Dp.Unspecified)
                         }
@@ -1385,6 +1445,8 @@ private fun VerticalPlayerBody(
     onRetryLyrics: () -> Unit,
     onOpenAlbum: () -> Unit,
     onOpenArtist: () -> Unit,
+    fullSizeNarrow: Boolean,
+    narrowNoLyricsContent: @Composable () -> Unit,
 ) {
     val pillBg = if (isLight) Color.White.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.14f)
     val pillBorder = if (isLight) Color(0xFF17151C).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f)
@@ -1501,6 +1563,8 @@ private fun VerticalPlayerBody(
                                 lowPerformance = lowPerformance,
                                 reducedMotion = reducedMotion,
                             )
+
+                            fullSizeNarrow -> narrowNoLyricsContent()
 
                             else -> FolioNoLyricsStateBox(
                                 track = track,
