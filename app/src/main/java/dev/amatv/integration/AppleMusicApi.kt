@@ -858,6 +858,11 @@ class AppleMusicApi(
         withContext(parseDispatcher) { parseResources(root) }
     }
 
+    internal suspend fun personalStationForVoice(): Track? = withAccount {
+        request("/v1/catalog/${effectiveStorefront()}/stations?filter[identity]=personal", needsUserToken = true)
+            .firstOrNull { it.catalogKind == CatalogKind.Station }
+    }
+
     internal suspend fun searchVoiceCollections(term: String): List<Track> = withAccount {
         if (term.isBlank()) return@withAccount emptyList()
         val encoded = URLEncoder.encode(term.trim(), Charsets.UTF_8.name())
@@ -1222,7 +1227,7 @@ class AppleMusicApi(
         return output.values.toList()
     }
 
-    private fun parseResources(root: JSONObject): List<Track> {
+    internal fun parseResources(root: JSONObject): List<Track> {
         val output = LinkedHashMap<String, Track>()
 
         fun visit(value: Any?) {

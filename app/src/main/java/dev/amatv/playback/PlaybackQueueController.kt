@@ -11,6 +11,7 @@ import dev.amatv.integration.SongIdentity
 import dev.amatv.integration.sanitizedAutoplayEntries
 import dev.amatv.model.Track
 import dev.amatv.model.CatalogKind
+import java.util.logging.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -146,7 +147,17 @@ class PlaybackQueueController(
     private var refillJob: Job? = null
     private val failedSongs = LinkedHashMap<String, Track>()
 
+    private val Track.autoplaySeedId: String?
+        get() = when {
+            catalogKind != CatalogKind.Song -> null
+            catalogId?.startsWith("i.") == true -> null
+            resourceType == "library-songs" || resourceId?.startsWith("i.") == true ->
+                catalogId?.takeUnless { it == resourceId }
+            else -> catalogId ?: id
+        }
+
     companion object {
+        private val logger = Logger.getLogger("AMATV-playback")
         const val RECOMMENDATION_LOOKBACK = 200
         const val MAX_FAILURE_RECORDS = 200
         const val REFILL_THRESHOLD = 8
@@ -175,6 +186,10 @@ class PlaybackQueueController(
         if (shuffle != null) playbackPrefs.shuffleEnabled = shuffle
         val historyEntries = if (isShuffled) emptyList() else entries.take(clampedIndex).map(::historyMetadata)
         val currentEntry = entries[clampedIndex]
+        val seed = currentEntry.track.takeIf { it.autoplaySeedId != null }
+        if (currentEntry.track.catalogKind == CatalogKind.Song && seed == null) {
+            logger.info("Autoplay unavailable for library song without a catalog ID: ${currentEntry.track.resourceId ?: currentEntry.track.catalogId}")
+        }
         val remainingEntries = if (isShuffled) entries.filter { it.entryId != currentEntry.entryId }
             else entries.drop(clampedIndex + 1)
 
@@ -200,7 +215,7 @@ class PlaybackQueueController(
                 awaitingNext = false,
                 contextEntries = entries,
                 shuffle = isShuffled,
-                recommendationSeed = currentEntry.track.takeIf { it.catalogKind == CatalogKind.Song },
+                recommendationSeed = seed,
                 consecutiveFailures = 0,
                 failureLimitReached = false,
                 sessionId = nextSessionId++,
@@ -339,7 +354,9 @@ class PlaybackQueueController(
             triggerRefillIfNeeded()
             return next
         }
-        if (curr.infinite && curr.repeat == PlaybackRepeatMode.Off && curr.current != null && curr.recommendationSeed != null) {
+        if (curr.infinite && curr.repeat == PlaybackRepeatMode.Off && curr.current != null &&
+            (curr.recommendationSeed != null || curr.stationFeed != null)
+        ) {
             _state.update { it.copy(awaitingNext = true) }
             triggerRefillIfNeeded()
             return _state.value.current.takeIf { it?.entryId != curr.current.entryId }
@@ -481,9 +498,9 @@ class PlaybackQueueController(
             infinite = restored.radioActive, amStationId = null,
             autoplayStatus = AutoplayStatus.Idle, awaitingNext = false,
             contextEntries = contextEntries,
-            recommendationSeed = restored.radioSeed?.takeIf { it.catalogKind == CatalogKind.Song }
-                ?: currentEntry.track.takeIf { currentEntry.origin == EntryOrigin.Context && it.catalogKind == CatalogKind.Song }
-                ?: contextEntries.firstOrNull { it.track.catalogKind == CatalogKind.Song }?.track,
+            recommendationSeed = restored.radioSeed?.takeIf { it.autoplaySeedId != null }
+                ?: currentEntry.track.takeIf { currentEntry.origin == EntryOrigin.Context && it.autoplaySeedId != null }
+                ?: contextEntries.firstOrNull { it.track.autoplaySeedId != null }?.track,
             consecutiveFailures = 0, failureLimitReached = false, sessionId = nextSessionId++,
             persistenceId = restored.persistenceId.ifBlank { java.util.UUID.randomUUID().toString() },
         ) }
@@ -509,6 +526,10 @@ class PlaybackQueueController(
         val seedChanged = _state.value.recommendationSeed?.let {
             it.isSameSource() && it.catalogId != resolved.catalogId
         } == true
+        val promotedSeed = _state.value.current?.takeIf { entry ->
+            _state.value.recommendationSeed == null && entry.origin == EntryOrigin.Context &&
+                entry.track.isSameSource() && entry.track.autoplaySeedId == null && resolved.autoplaySeedId != null
+        }
         if (seedChanged) cancelRefill()
         fun Track.updated(): Track = if (isSameSource()) {
             copy(id = resolved.id, catalogId = resolved.catalogId,
@@ -527,11 +548,12 @@ class PlaybackQueueController(
             unshuffledUpNext = current.unshuffledUpNext?.map { it.updated() },
             autoplay = current.autoplay.map { it.updated() },
             contextEntries = current.contextEntries.map { it.updated() },
-            recommendationSeed = current.recommendationSeed?.updated(),
+            recommendationSeed = current.recommendationSeed?.updated()?.takeIf { it.autoplaySeedId != null }
+                ?: promotedSeed?.track?.updated(),
             amStationId = if (seedChanged) null else current.amStationId,
             autoplayStatus = if (seedChanged) AutoplayStatus.Idle else current.autoplayStatus,
         ) }
-        if (seedChanged) triggerRefillIfNeeded()
+        if (seedChanged || promotedSeed != null) triggerRefillIfNeeded()
     }
 
     private fun isFailed(track: Track): Boolean = failedSongs.values.any { SongIdentity.isSameSong(it, track) }
@@ -573,7 +595,7 @@ class PlaybackQueueController(
             // This is the sole automatic re-anchor: use explicit context first, then
             // a healthy song already offered in this same radio queue.
             val replacementSeed = (context + upcoming + recommendations)
-                .firstOrNull { it.track.catalogKind == CatalogKind.Song && !isFailed(it.track) }?.track
+                .firstOrNull { it.track.autoplaySeedId != null && !isFailed(it.track) }?.track
             curr.copy(
                 history = curr.history.filter { !isFailed(it.track) || it.wasPlayed },
                 upNext = upcoming,
@@ -634,7 +656,8 @@ class PlaybackQueueController(
         if (s.upNext.count { !isFailed(it.track) } >= REFILL_THRESHOLD ||
             s.autoplay.count { !isFailed(it.track) } >= AUTOPLAY_RESERVE) return
         if (s.autoplayStatus is AutoplayStatus.Loading) return
-        val seedTrack = s.recommendationSeed ?: return
+        val seedId = s.recommendationSeed?.autoplaySeedId
+        if (seedId == null && s.stationFeed == null) return
         val gen = ++refillGeneration
         _state.update { it.copy(autoplayStatus = AutoplayStatus.Loading) }
 
@@ -651,7 +674,7 @@ class PlaybackQueueController(
                     val station = withContext(recommendationDispatcher) {
                         withTimeout(AM_NETWORK_TIMEOUT_MS) {
                             if (nextAmStationId == null) {
-                                services.createAmStation(seedTrack.catalogId ?: seedTrack.id)
+                                services.createAmStation(checkNotNull(seedId))
                             } else {
                                 nextAmStationId to services.amStationNextTracks(checkNotNull(nextAmStationId))
                             }
@@ -672,7 +695,7 @@ class PlaybackQueueController(
                 // in-flight radio page arrived. Repair that seed before any refill.
                 val replacementSeed = if (live.recommendationSeed?.let(::isFailed) == true) {
                     (live.contextEntries + live.upNext + live.autoplay + newTracks)
-                        .firstOrNull { it.track.catalogKind == CatalogKind.Song && !isFailed(it.track) }?.track
+                        .firstOrNull { it.track.autoplaySeedId != null && !isFailed(it.track) }?.track
                 } else null
                 val providerCanContinue = replacementSeed != null || nextAmStationId != null
                 val continueLoading = pagesRemaining > 1 && providerCanContinue &&

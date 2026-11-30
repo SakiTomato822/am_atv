@@ -51,9 +51,22 @@ class FlymeVoiceProtocolTest {
             listOf(33554433, 33554434, 33554440, 33554436, 67108866, 67108868, 67108872, 67108880, 67108896, 33554448,
                 33555456, 33556480, 33558528, 33562624, 33619968, 33685504, 33816576, 34603008, 35651584, 37748736,
                 67108928, 67108992, 67109120, 67125248, 67141632, 67174400, 67239936, 67633152,
-                69206016, 268435457, 268435458, 268435488),
+                69206016, 268435457, 268435458, 268435488, 167772161, 167772164, 167772224),
             List(types.length(), types::getInt),
         )
+    }
+
+    @Test fun plainNetworkRadioSemanticsPlayThePersonalStation() {
+        for (code in listOf(167772161, 167772164, 167772224)) {
+            assertEquals(FlymeVoiceCommand.PersonalStation,
+                FlymeVoiceProtocol.parseSemantic("""{"semantic":$code,"channelName":"","typeName":"","originInfo":"播放我的电台"}"""))
+            assertEquals(FlymeVoiceCommand.Ignored(code),
+                FlymeVoiceProtocol.parseSemantic("""{"semantic":$code,"channelName":"Apple Music 1"}"""))
+            assertEquals(FlymeVoiceCommand.Ignored(code),
+                FlymeVoiceProtocol.parseSemantic("""{"semantic":$code,"typeName":"新闻"}"""))
+        }
+        assertEquals(FlymeVoiceCommand.Ignored(167772288),
+            FlymeVoiceProtocol.parseSemantic("""{"semantic":167772288,"channelName":"Apple Music 1"}"""))
     }
 
     @Test fun additionalSemanticIdsMapToCommands() {

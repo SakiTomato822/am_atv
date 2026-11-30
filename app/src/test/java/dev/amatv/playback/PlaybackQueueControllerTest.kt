@@ -1,5 +1,7 @@
 package dev.amatv.playback
 
+import dev.amatv.integration.AppleMusicApi
+import dev.amatv.integration.DeveloperTokenClient
 import dev.amatv.integration.PlaybackRepeatMode
 import dev.amatv.integration.PlaybackSession
 import dev.amatv.model.Destination
@@ -15,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -71,6 +74,61 @@ class PlaybackQueueControllerTest {
     private val prefs = FakeQueuePreferences()
     private val fakeRecommendations = FakeRecommendationProvider()
     private var playedTracks = mutableListOf<Track>()
+
+    @Test fun libraryVoiceSongWithCatalogIdContinuesWhenItEnds() {
+        val song = libraryVoiceSong(catalogId = "1465074689")
+        prefs.autoplayEnabled = true
+        val next = testTrack("1234567890", "Next Song", "Another Artist")
+        fakeRecommendations.amStationTracks = listOf(next)
+        val controller = createController()
+
+        controller.playContext(listOf(song), 0, PlaybackContext(ContextKind.SongList, song.catalogId, song.album))
+
+        assertEquals(CatalogKind.Song, song.catalogKind)
+        assertEquals(listOf("1465074689"), fakeRecommendations.appleSeeds)
+        assertEquals(next, controller.advanceNext(manual = false)?.track)
+        assertEquals(EntryOrigin.Autoplay, controller.state.value.current?.origin)
+    }
+
+    @Test fun libraryOnlyVoiceSongEndsWithoutRequestingOrWaitingForAutoplay() {
+        val song = libraryVoiceSong(catalogId = null)
+        prefs.autoplayEnabled = true
+        val controller = createController()
+
+        controller.playContext(listOf(song), 0, PlaybackContext(ContextKind.SongList, song.catalogId, song.album))
+
+        assertEquals(CatalogKind.Song, song.catalogKind)
+        assertEquals("i.voiceSong", song.resourceId)
+        assertNull(controller.advanceNext(manual = false))
+        assertEquals(emptyList<String>(), fakeRecommendations.appleSeeds)
+        assertFalse(controller.state.value.awaitingNext)
+    }
+
+    @Test fun libraryOnlyVoiceSongSeedsAutoplayAfterCatalogRelinking() {
+        val song = libraryVoiceSong(catalogId = null)
+        prefs.autoplayEnabled = true
+        val controller = createController()
+        controller.playContext(listOf(song), 0, PlaybackContext(ContextKind.SongList, song.catalogId, song.album))
+
+        controller.updateCatalogIdentity(song, song.copy(catalogId = "1465074689"))
+
+        assertEquals(listOf("1465074689"), fakeRecommendations.appleSeeds)
+        assertEquals("1465074689", controller.state.value.recommendationSeed?.catalogId)
+    }
+
+    private fun libraryVoiceSong(catalogId: String?): Track {
+        val playParams = JSONObject().put("id", "i.voiceSong").put("kind", "song")
+            .put("isLibrary", true).put("catalogId", catalogId)
+        val response = JSONObject("""
+            {"results":{"library-songs":{
+              "href":"/v1/me/library/search?term=Voice+Song&types=library-songs",
+              "data":[{"id":"i.voiceSong","type":"library-songs","href":"/v1/me/library/songs/i.voiceSong",
+                "attributes":{"name":"Voice Song","artistName":"Test Artist","albumName":"Test Album",
+                  "durationInMillis":201000,"playParams":$playParams}}]
+            }}}
+        """.trimIndent())
+        return AppleMusicApi("tw", DeveloperTokenClient("")) { null }.parseResources(response).single()
+    }
 
     @Test fun libraryRelinkingPreservesEntryOrderHistoryAndRecommendationSeed() {
         val controller = createController()

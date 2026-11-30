@@ -3,6 +3,7 @@ package dev.amatv.integration
 import android.os.IBinder
 import android.os.Parcel
 import dev.amatv.model.CatalogKind
+import java.util.logging.Logger
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,6 +17,7 @@ internal sealed interface FlymeVoiceCommand {
     }
     enum class Page : FlymeVoiceCommand { Player, Lyrics }
     enum class Info : FlymeVoiceCommand { Title, Artist, Album }
+    data object PersonalStation : FlymeVoiceCommand
     enum class ListSource(val label: String) : FlymeVoiceCommand {
         Favorites("喜好歌曲"), History("最近听过的歌"), Recommendations("每日推荐"), Chart("热门榜"),
     }
@@ -86,9 +88,14 @@ internal object FlymeVoiceProtocol {
     private const val RECOMMENDATIONS = 67239936
     private const val HISTORY = 67633152
     private const val CONTINUE_MUSIC = 69206016
+    private const val OPEN_NET_RADIO = 0x0A000001
+    private const val PLAY_NET_RADIO = 0x0A000004
+    private const val FAVORITE_NET_RADIO = 0x0A000040
     private const val QUERY_TITLE = 268435457
     private const val QUERY_ARTIST = 268435458
     private const val QUERY_ALBUM = 268435488
+    private val logger = Logger.getLogger(FlymeVoiceBridge.TAG)
+    private val radioNameSlots = listOf("channelName", "titleName", "typeName", "subTypeName")
 
     // Parcelable body. The AIDL presence marker and optional Binder belong to the caller.
     fun writeMessage(
@@ -151,7 +158,8 @@ internal object FlymeVoiceProtocol {
             SONG, ARTIST, ARTIST_SONG, ALBUM, ARTIST_ALBUM, FAVORITE,
             MODE, STOP, START, CONTINUE, REPLAY, REWIND, FORWARD, PLAYER, LYRICS, SEEK,
             STYLE, CHART, FAVORITES, SEARCH_SONG, SEARCH_ARTIST, SEARCH_ARTIST_SONG,
-            RECOMMENDATIONS, HISTORY, CONTINUE_MUSIC, QUERY_TITLE, QUERY_ARTIST, QUERY_ALBUM)))
+            RECOMMENDATIONS, HISTORY, CONTINUE_MUSIC, QUERY_TITLE, QUERY_ARTIST, QUERY_ALBUM,
+            OPEN_NET_RADIO, PLAY_NET_RADIO, FAVORITE_NET_RADIO)))
 
     fun ttsResult(message: String): JSONObject = JSONObject().put("msg", message).put("hintId", "")
 
@@ -186,6 +194,10 @@ internal object FlymeVoiceProtocol {
             HISTORY -> FlymeVoiceCommand.ListSource.History
             RECOMMENDATIONS -> FlymeVoiceCommand.ListSource.Recommendations
             CHART -> FlymeVoiceCommand.ListSource.Chart
+            OPEN_NET_RADIO, PLAY_NET_RADIO, FAVORITE_NET_RADIO -> {
+                if (radioNameSlots.all { json.slot(it).isEmpty() }) FlymeVoiceCommand.PersonalStation
+                else FlymeVoiceCommand.Ignored(semantic)
+            }
             STYLE -> FlymeVoiceCommand.Style(
                 json.slot("search_slot_style").ifEmpty { json.slot("typeName") }.ifEmpty { json.slot("subTypeName") },
                 json.slot("originInfo"),
@@ -209,6 +221,10 @@ internal object FlymeVoiceProtocol {
                 if (search.query.isEmpty()) FlymeVoiceCommand.Ignored(semantic) else search
             }
             else -> FlymeVoiceCommand.Ignored(semantic)
+        }.also { command ->
+            if (command is FlymeVoiceCommand.Ignored) {
+                logger.info("command=ignored semantic=$semantic slotKeys=${json.keys().asSequence().filter { it != "semantic" }.sorted().toList()}")
+            }
         }
     }
 
