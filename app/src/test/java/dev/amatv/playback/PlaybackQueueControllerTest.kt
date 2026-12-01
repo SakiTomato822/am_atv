@@ -537,6 +537,39 @@ class PlaybackQueueControllerTest {
         assertEquals(current.id, controller.state.value.current?.track?.id)
     }
 
+    @Test
+    fun restoredSessionFollowsTheAutoplaySettingNotItsSavedFlag() {
+        prefs.autoplayEnabled = true
+        val controller = createController()
+        val song = testTrack("1", "Only", "Artist")
+        controller.restoreFromSession(PlaybackSession(
+            queue = listOf(song), currentIndex = 0, positionMs = 0L,
+            wasPlaying = true, destination = Destination.NowPlaying,
+            previousDestination = Destination.Home, radioActive = false,
+            radioSeed = song,
+        ))
+        assertTrue(controller.state.value.infinite)
+        assertTrue(fakeRecommendations.appleSeeds.isEmpty())
+        controller.activatePlaybackSession()
+        assertEquals(listOf("1"), fakeRecommendations.appleSeeds)
+    }
+
+    @Test
+    fun restoredSessionStaysOffWhenAutoplayIsOff() {
+        prefs.autoplayEnabled = false
+        val controller = createController()
+        val song = testTrack("1", "Only", "Artist")
+        controller.restoreFromSession(PlaybackSession(
+            queue = listOf(song), currentIndex = 0, positionMs = 0L,
+            wasPlaying = true, destination = Destination.NowPlaying,
+            previousDestination = Destination.Home, radioActive = true,
+            radioSeed = song,
+        ))
+        assertFalse(controller.state.value.infinite)
+        controller.activatePlaybackSession()
+        assertTrue(fakeRecommendations.appleSeeds.isEmpty())
+    }
+
     @Test fun timelineSelectionAndNextKeepTheRadioSeed() {
         val controller = createController()
         controller.playContext((1..4).map { testTrack("$it", "Track $it", "Artist") }, 0)
@@ -773,20 +806,6 @@ class PlaybackQueueControllerTest {
         val historicalUnavailable = controller.state.value.history.first { it.track.id == "2" }
         assertTrue(controller.selectTimelineEntry(historicalUnavailable.entryId))
         assertEquals(oldSeed, controller.state.value.recommendationSeed)
-    }
-
-    @Test fun restoredRadioModeOverridesStaleEnabledPreferenceWithoutEagerRequests() {
-        prefs.autoplayEnabled = true
-        val controller = createController()
-        val anchor = testTrack("1", "Saved paused session", "Artist")
-        controller.restoreFromSession(PlaybackSession(
-            listOf(anchor), 0, 30_000, false, Destination.NowPlaying, Destination.Home,
-            false, anchor,
-        ))
-        assertFalse(controller.state.value.infinite)
-        assertTrue(fakeRecommendations.appleSeeds.isEmpty())
-        controller.activatePlaybackSession()
-        assertTrue(fakeRecommendations.appleSeeds.isEmpty())
     }
 
     @Test fun resetClearsAllQueuesAndRestoresDefaultState() {

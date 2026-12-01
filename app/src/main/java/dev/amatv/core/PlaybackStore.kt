@@ -406,6 +406,12 @@ class PlaybackStore(
             }
         }
 
+        // The Autoplay switch in Settings is the queue's ∞: apply a change to the queue that is playing.
+        coroutineScope.launch {
+            settingsStore.state.map { it.autoplayEnabled }.distinctUntilChanged()
+                .collect(queueController::setInfinite)
+        }
+
         // Fade at gapless song changes, chosen per kind of queue in Settings.
         if (flymeAuto) {
             coroutineScope.launch {

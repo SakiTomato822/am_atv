@@ -495,7 +495,7 @@ class PlaybackQueueController(
             history = entries.take(clampedIndex).map(::historyMetadata),
             current = currentEntry, upNext = future.take(autoplayStart),
             unshuffledUpNext = null, autoplay = future.drop(autoplayStart),
-            infinite = restored.radioActive, amStationId = null,
+            infinite = playbackPrefs.autoplayEnabled, amStationId = null,
             autoplayStatus = AutoplayStatus.Idle, awaitingNext = false,
             contextEntries = contextEntries,
             recommendationSeed = restored.radioSeed?.takeIf { it.autoplaySeedId != null }
@@ -650,14 +650,25 @@ class PlaybackQueueController(
 
     private fun refillIfNeeded(pagesRemaining: Int) {
         val s = _state.value
+        // Only the queue's last song makes a skipped refill matter: log why nothing will follow it.
+        val endsAfterCurrent = s.current != null && s.upNext.none { !isFailed(it.track) } &&
+            s.autoplay.none { !isFailed(it.track) }
         if (!playbackSessionActive || (!s.infinite && s.stationFeed == null) || s.repeat != PlaybackRepeatMode.Off ||
             s.failureLimitReached
-        ) return
+        ) {
+            if (endsAfterCurrent) logger.info("Autoplay skipped: infinite=${s.infinite} repeat=${s.repeat} " +
+                "failureLimit=${s.failureLimitReached} session=$playbackSessionActive")
+            return
+        }
         if (s.upNext.count { !isFailed(it.track) } >= REFILL_THRESHOLD ||
             s.autoplay.count { !isFailed(it.track) } >= AUTOPLAY_RESERVE) return
         if (s.autoplayStatus is AutoplayStatus.Loading) return
         val seedId = s.recommendationSeed?.autoplaySeedId
-        if (seedId == null && s.stationFeed == null) return
+        if (seedId == null && s.stationFeed == null) {
+            if (endsAfterCurrent) logger.info("Autoplay skipped: no seed (current=${s.current?.track?.catalogId})")
+            return
+        }
+        logger.info("Autoplay loading: seed=$seedId station=${s.amStationId ?: s.stationFeed} pagesLeft=$pagesRemaining")
         val gen = ++refillGeneration
         _state.update { it.copy(autoplayStatus = AutoplayStatus.Loading) }
 
@@ -711,18 +722,22 @@ class PlaybackQueueController(
                         awaitingNext = curr.awaitingNext && (newTracks.isNotEmpty() || continueLoading),
                     )
                 }
+                logger.info("Autoplay loaded: fetched=${fetchedTracks.size} added=${newTracks.size} " +
+                    "station=$nextAmStationId stale=${refillGeneration != gen}")
                 if (_state.value.awaitingNext && _state.value.autoplay.isNotEmpty()) {
                     advanceNextInternal(manual = true)
                 } else if (continueLoading) {
                     refillIfNeeded(pagesRemaining - 1)
                 }
             } catch (timeout: TimeoutCancellationException) {
+                logger.warning("Autoplay timed out after ${AM_NETWORK_TIMEOUT_MS}ms")
                 if (refillGeneration == gen) _state.update {
                     it.copy(autoplayStatus = AutoplayStatus.Error(AppText.text(R.string.services_queue_timeout)), awaitingNext = false)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                logger.warning("Autoplay failed: ${error.javaClass.simpleName}")
                 if (refillGeneration == gen) _state.update {
                     it.copy(autoplayStatus = AutoplayStatus.Error(error.message ?: AppText.text(R.string.services_queue_load_failed)), awaitingNext = false)
                 }
