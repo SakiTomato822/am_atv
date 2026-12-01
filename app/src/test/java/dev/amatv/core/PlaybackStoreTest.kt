@@ -408,6 +408,7 @@ class PlaybackStoreTest {
         val delayGate: DelayGate,
         val scope: CoroutineScope,
         var nowMs: Long,
+        val settingsStore: SettingsStore,
     ) {
         fun close() {
             scope.cancel()
@@ -458,7 +459,25 @@ class PlaybackStoreTest {
             flymeAuto = flymeAuto,
             delayFn = { delayGate.delay(it) },
         )
-        return TestHarness(store, player, sessions, accountStore, accountOps, delayGate, scope, nowMs)
+        return TestHarness(store, player, sessions, accountStore, accountOps, delayGate, scope, nowMs, settingsStore)
+    }
+
+    @Test
+    fun autoplaySettingSwitchesThePlayingQueue() = runBlocking {
+        val h = createHarness(coroutineContext)
+        try {
+            h.store.attach()
+            yield()
+            assertFalse(h.store.queueController.state.value.infinite)
+            h.settingsStore.autoplayEnabled = true
+            yield()
+            assertTrue(h.store.queueController.state.value.infinite)
+            h.settingsStore.autoplayEnabled = false
+            yield()
+            assertFalse(h.store.queueController.state.value.infinite)
+        } finally {
+            h.close()
+        }
     }
 
     @Test
