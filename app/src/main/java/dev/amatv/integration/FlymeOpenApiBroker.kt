@@ -132,13 +132,25 @@ internal class FlymeOpenApiBroker(private val remote: IBinder) {
         }
     }
 
-    fun call(method: String, param: String, binder: IBinder? = null): FlymeVoiceProtocol.Reply<String> {
+    fun call(method: String, param: String, binder: IBinder? = null): FlymeVoiceProtocol.Reply<String> =
+        call(method, param, binder, TAG) { it.toString(Charsets.UTF_8) }
+
+    fun sendMediaSearchResult(param: String, token: IBinder): FlymeVoiceProtocol.Reply<Int> =
+        call(FlymeVoiceProtocol.SEND_SEARCH_RESULT, param, token, FlymeVoiceCandidates.TAG) { it.single().toInt() }
+
+    private fun <T> call(
+        method: String,
+        param: String,
+        binder: IBinder?,
+        tag: String,
+        decode: (ByteArray) -> T,
+    ): FlymeVoiceProtocol.Reply<T> {
         val response = rpc(remote, BROKER, if (binder == null) 4 else 6, {
             writeInt(1)
             FlymeVoiceProtocol.writeMessage(method, param, ::writeString, ::writeByteArray)
             if (binder != null) writeStrongBinder(binder)
-        }, { FlymeVoiceProtocol.readReply(this) })
-        Log.i(TAG, "V4 $method: ${response?.describe() ?: "no reply"}")
+        }, { FlymeVoiceProtocol.readReply(this, decode) })
+        Log.i(tag, "V4 $method: ${response?.describe() ?: "no reply"}")
         check(response?.accepted == true) { "EAS rejected $method" }
         return response
     }

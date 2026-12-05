@@ -51,6 +51,7 @@ data class SettingsState(
     // 缓存偏好 (content-cache)
     val cacheDiskEnabled: Boolean = true,
     val cachePrefetchNextTwo: Boolean = true,
+    val flymeVoiceDebugEnabled: Boolean = false,
 ) {
     val autoLowPerformanceReason: AutoLowPerformanceReason?
         get() = when {
@@ -87,6 +88,7 @@ interface SettingsStorage {
     fun saveAutoplayEnabled(enabled: Boolean)
     fun saveLowPerformanceMode(mode: LowPerformanceMode)
     fun savePlaybackJankDetected()
+    fun saveFlymeVoiceDebugEnabled(enabled: Boolean)
 
     fun saveLyricsPreferred(preferred: Boolean)
     fun saveLyricOffsetMs(offsetMs: Long)
@@ -160,6 +162,7 @@ class SharedPreferencesSettingsStorage(context: Context) : SettingsStorage {
             loudnessMode = LoudnessMode.fromPreference(flymePrefs.getString(LOUDNESS_PREF, null)),
             cacheDiskEnabled = cachePrefs.getBoolean(KEY_CACHE_ENABLED, true),
             cachePrefetchNextTwo = cachePrefs.getBoolean(KEY_CACHE_PREFETCH_NEXT_TWO, true),
+            flymeVoiceDebugEnabled = playbackPrefs.getBoolean(KEY_FLYME_VOICE_DEBUG, false),
         )
     }
 
@@ -173,6 +176,10 @@ class SharedPreferencesSettingsStorage(context: Context) : SettingsStorage {
 
     override fun saveAutoplayEnabled(enabled: Boolean) {
         playbackPrefs.edit().putBoolean(KEY_AUTOPLAY_ENABLED, enabled).apply()
+    }
+
+    override fun saveFlymeVoiceDebugEnabled(enabled: Boolean) {
+        playbackPrefs.edit().putBoolean(KEY_FLYME_VOICE_DEBUG, enabled).apply()
     }
 
     override fun saveLowPerformanceMode(mode: LowPerformanceMode) {
@@ -284,6 +291,7 @@ class SharedPreferencesSettingsStorage(context: Context) : SettingsStorage {
 
         const val KEY_CACHE_ENABLED = "enabled"
         const val KEY_CACHE_PREFETCH_NEXT_TWO = "prefetch-next-two"
+        const val KEY_FLYME_VOICE_DEBUG = "pref_playback_flyme_voice_debug"
     }
 }
 
@@ -337,6 +345,11 @@ class SettingsStore(
     fun setLyricsPreferred(preferred: Boolean) {
         mutableState.value = mutableState.value.copy(lyricsPreferred = preferred)
         storage.saveLyricsPreferred(preferred)
+    }
+
+    fun setFlymeVoiceDebugEnabled(enabled: Boolean) {
+        storage.saveFlymeVoiceDebugEnabled(enabled)
+        mutableState.value = mutableState.value.copy(flymeVoiceDebugEnabled = enabled)
     }
 
     fun setLyricOffsetMs(offsetMs: Long) {
