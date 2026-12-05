@@ -6,6 +6,7 @@ import dev.amatv.integration.voice.NameEncoder
 import dev.amatv.model.CatalogKind
 import dev.amatv.model.Track
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,6 +86,27 @@ class FlymeVoiceSearchTest {
 
         assertEquals(FlymeVoiceQueue(listOf(song)), queue)
         assertTrue(logs.single().contains("match=exact-credit id=2"))
+    }
+
+    @Test fun debugCandidatesKeepTheSelectedSongAndAcceptedVersionsFromTheSameSearch() = runTest {
+        val debug = FlymeVoiceDebugRequest.parse(JSONObject("""{"semantic":67108872,"pageSize":5}"""))
+        val command = Search(Kind.ArtistSong, "First", "ABC", debug = debug)
+        val selected = item("library", "First", artist = "abc").copy(catalogId = "original")
+        val duplicate = item("catalog", "First", artist = "ABC").copy(catalogId = "original")
+        val second = item("live", "First", artist = "ABC")
+        val otherArtist = item("cover", "First", artist = "Other")
+        val artistResult = item("artist", "ABC", CatalogKind.Artist)
+        val queue = resolveFlymeVoiceSearch(
+            command,
+            search = { listOf(otherArtist, duplicate, second, artistResult) },
+            artistTopSongs = { error("Unexpected artist lookup") },
+            collectionTracks = { error("Unexpected collection lookup") },
+            log = logs::add,
+            librarySearch = { _, _ -> listOf(selected) },
+        )
+
+        assertEquals(listOf(selected), queue.tracks)
+        assertEquals(listOf(selected, second), queue.candidates)
     }
 
     @Test fun buGaiTitleRetryFindsTheDuetInsteadOfPlayingKuBuChuLai() = runTest {

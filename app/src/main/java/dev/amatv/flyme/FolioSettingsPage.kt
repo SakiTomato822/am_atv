@@ -347,6 +347,11 @@ internal fun FolioSettingsPage(
                             checked = voiceStatus.announcementsEnabled,
                             onCheckedChange = voice::setAnnouncementsEnabled,
                         )
+                        SettingsToggleRow(
+                            title = stringResource(R.string.flyme_voice_debug),
+                            checked = settings.flymeVoiceDebugEnabled,
+                            onCheckedChange = settingsStore::setFlymeVoiceDebugEnabled,
+                        )
                         val phase = stringResource(when (voiceStatus.phase) {
                             Phase.Off -> R.string.flyme_voice_off
                             Phase.Connecting -> R.string.flyme_voice_connecting

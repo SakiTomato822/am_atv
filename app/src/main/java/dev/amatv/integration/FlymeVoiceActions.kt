@@ -5,6 +5,7 @@ import android.util.Log
 import dev.amatv.core.ContentStore
 import dev.amatv.core.PlayHistoryStore
 import dev.amatv.core.PlaybackStore
+import dev.amatv.core.SettingsState
 import dev.amatv.core.StartupQueueAction
 import dev.amatv.integration.FlymeVoiceBridge.Companion.TAG
 import dev.amatv.integration.FlymeVoiceCommand.Control
@@ -16,6 +17,7 @@ import dev.amatv.integration.FlymeVoiceCommand.Page
 import dev.amatv.integration.FlymeVoiceCommand.PersonalStation
 import dev.amatv.integration.FlymeVoiceCommand.Search
 import dev.amatv.integration.FlymeVoiceCommand.Seek
+import dev.amatv.integration.FlymeVoiceCommand.SelectCandidate
 import dev.amatv.integration.FlymeVoiceCommand.Style
 import dev.amatv.model.CatalogKind
 import dev.amatv.model.ContentShelf
@@ -25,6 +27,7 @@ import dev.amatv.model.matchesPlaybackQueueEntry
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -34,7 +37,7 @@ internal sealed interface FlymeVoiceDestination {
     data class Search(val query: String) : FlymeVoiceDestination
 }
 
-internal data class FlymeVoiceFeedback(val text: String, val failure: Boolean = false) {
+internal data class FlymeVoiceFeedback(val text: String, val failure: Boolean = false, val debug: Boolean = false) {
     companion object {
         fun notFound(name: String) = FlymeVoiceFeedback("没找到 $name", failure = true)
 
@@ -63,10 +66,11 @@ internal fun MusicServices.startFlymeVoice(
     playback: PlaybackStore,
     history: PlayHistoryStore,
     content: ContentStore,
+    settings: StateFlow<SettingsState>,
     navigate: (FlymeVoiceDestination) -> Unit,
     favorite: () -> Unit,
 ) {
-    flymeVoice?.startWithFeedback(scope) { command, announce ->
+    flymeVoice?.startWithFeedback(scope, settings) { command, announce, candidates ->
         val current = playback.state.value
         when (command) {
             Control.Play -> playback.requestPlayback()
@@ -86,16 +90,37 @@ internal fun MusicServices.startFlymeVoice(
             is Page -> navigate(FlymeVoiceDestination.NowPlaying(command == Page.Lyrics))
             is Info -> return@startWithFeedback FlymeVoiceFeedback.info(command, current.track.takeIf { current.hasCurrentTrack })
             is Search -> {
-                if (command.searchOnly) {
+                val debug = command.debug
+                if (command.searchOnly && debug == null) {
                     Log.i(TAG, "path=search-page query=${command.query} fallback=selection-protocol-unverified")
                     navigate(FlymeVoiceDestination.Search(command.query))
                 } else {
                     val name = command.targetTitle.ifBlank { command.query }
                     val target = if (command.kind.catalogKind == CatalogKind.Album) "专辑 $name" else name
-                    return@startWithFeedback playVoiceSelection(playback, target, announce) { matched ->
+                    val report: (suspend (List<Track>) -> Unit)? = if (debug != null) {
+                        val exchange = checkNotNull(candidates)
+                        exchange.clear()
+                        val publish: suspend (List<Track>) -> Unit = { tracks -> announce(exchange.report(debug, tracks)) }
+                        publish
+                    } else null
+                    if (command.query.isEmpty()) {
+                        report?.invoke(emptyList())
+                        return@startWithFeedback null
+                    }
+                    return@startWithFeedback playVoiceSelection(
+                        playback, target, announce, reportCandidates = report,
+                    ) { matched ->
                         lookupVoiceSearch(command, matched)
                     }
                 }
+            }
+            is SelectCandidate -> {
+                val request = command.request
+                val track = checkNotNull(candidates).find(request.searchId, request.mediaId)
+                Log.i(FlymeVoiceCandidates.TAG, "select searchId=${request.searchId} mediaId=${request.mediaId} " +
+                    "hit=${track != null} trackId=${track?.lyricsIdentity()}")
+                if (track == null) return@startWithFeedback FlymeVoiceFeedback("调试：没找到这个候选", debug = true)
+                playback.playTrack(track)
             }
             PersonalStation -> return@startWithFeedback playVoiceSelection(playback, "个人电台", announce) { matched ->
                 api.personalStationForVoice()?.let { voiceCollection(it, matched) }
@@ -172,11 +197,13 @@ private suspend fun MusicServices.playVoiceSelection(
     playback: PlaybackStore,
     target: String,
     announce: (FlymeVoiceFeedback) -> Unit,
+    reportCandidates: (suspend (List<Track>) -> Unit)? = null,
     resolve: suspend ((FlymeVoiceFeedback) -> Unit) -> FlymeVoiceQueue?,
 ): FlymeVoiceFeedback? {
     val missing = FlymeVoiceFeedback.notFound(target)
     if (connectionState != MusicConnectionState.SignedIn) {
         Log.i(TAG, "path=not-signed-in target=$target")
+        reportCandidates?.invoke(emptyList())
         return missing
     }
     val receivedAt = SystemClock.elapsedRealtime()
@@ -192,12 +219,13 @@ private suspend fun MusicServices.playVoiceSelection(
         withContext(Dispatchers.IO) { api.withAccount { resolve(matched) } }
     } catch (error: CatalogRequestException) {
         Log.w(TAG, "path=lookup-failed target=$target reason=${error.reason}")
-        return if (matchedAt == null) missing else failure
+        null
     } catch (error: IOException) {
         Log.w(TAG, "path=lookup-failed target=$target", error)
-        return if (matchedAt == null) missing else failure
+        null
     }
     val first = result?.tracks?.firstOrNull()
+    if (first == null) reportCandidates?.invoke(result?.candidates.orEmpty())
     if (result == null || first == null) return if (matchedAt == null) missing else failure
     if (matchedAt == null) matched(result.spokenName?.let(FlymeVoiceFeedback::playing) ?: FlymeVoiceFeedback.track(first))
     val firstBatchAt = SystemClock.elapsedRealtime()
@@ -208,6 +236,7 @@ private suspend fun MusicServices.playVoiceSelection(
     else playback.playTrack(first, if (result.tracks.size > 1) result.tracks else emptyList())
     val requestedAt = SystemClock.elapsedRealtime()
     Log.i(TAG, "stage=play-requested elapsedMs=${requestedAt - receivedAt} target=$target")
+    reportCandidates?.invoke(result.candidates)
     val started = withTimeoutOrNull(15_000L) {
         playback.state.first { state ->
             val queue = playback.queueController.state.value

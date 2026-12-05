@@ -28,6 +28,7 @@ internal sealed interface FlymeVoiceCommand {
         val artist: String,
         val recognitionText: String = "",
         val searchOnly: Boolean = false,
+        val debug: FlymeVoiceDebugRequest? = null,
     ) : FlymeVoiceCommand {
         enum class Kind(val catalogKind: CatalogKind, val libraryCollection: LibraryCollection) {
             Song(CatalogKind.Song, LibraryCollection.Songs),
@@ -45,6 +46,7 @@ internal sealed interface FlymeVoiceCommand {
 
         fun acceptsVoiceKind(candidate: CatalogKind): Boolean = kind.catalogKind == candidate
     }
+    data class SelectCandidate(val request: FlymeVoiceDebugRequest) : FlymeVoiceCommand
     data class Ignored(val semantic: Int) : FlymeVoiceCommand
 }
 
@@ -56,6 +58,7 @@ internal object FlymeVoiceProtocol {
     const val SEMANTIC_LISTENER = "vrSemanticDataListener"
     const val TTS_LISTENER = "VrTtsResultListener"
     const val SEND_TTS = "sendVrTtsActionResult"
+    const val SEND_SEARCH_RESULT = "sendMediaSearchResult"
     private const val SUPPORT_REPLY = "com.ecarx.sdk.openapi.msg.SupportServiceRetMessage"
     private const val MODULE = "MediaCenterAPI"
 
@@ -86,6 +89,8 @@ internal object FlymeVoiceProtocol {
     private const val SEARCH_ARTIST = 67141632
     private const val SEARCH_ARTIST_SONG = 67174400
     private const val RECOMMENDATIONS = 67239936
+    private const val MUSIC_SEARCH = 67371008
+    private const val MUSIC_PLAY_SEARCH = 71303168
     private const val HISTORY = 67633152
     private const val CONTINUE_MUSIC = 69206016
     private const val OPEN_NET_RADIO = 0x0A000001
@@ -153,18 +158,22 @@ internal object FlymeVoiceProtocol {
             .put("mediaDescription", "AM Folio")
             .put("channelDataType", 0))
 
-    fun declaration(packageName: String, version: String): JSONObject = channelInfo(packageName, version)
+    fun declaration(packageName: String, version: String, debug: Boolean = false): JSONObject =
+        channelInfo(packageName, version)
         .put("semanticsTypes", JSONArray(listOf(PLAY, PAUSE, PREVIOUS, NEXT,
             SONG, ARTIST, ARTIST_SONG, ALBUM, ARTIST_ALBUM, FAVORITE,
             MODE, STOP, START, CONTINUE, REPLAY, REWIND, FORWARD, PLAYER, LYRICS, SEEK,
             STYLE, CHART, FAVORITES, SEARCH_SONG, SEARCH_ARTIST, SEARCH_ARTIST_SONG,
             RECOMMENDATIONS, HISTORY, CONTINUE_MUSIC, QUERY_TITLE, QUERY_ARTIST, QUERY_ALBUM,
-            OPEN_NET_RADIO, PLAY_NET_RADIO, FAVORITE_NET_RADIO)))
+            OPEN_NET_RADIO, PLAY_NET_RADIO, FAVORITE_NET_RADIO).let {
+                if (debug) it + listOf(MUSIC_SEARCH, MUSIC_PLAY_SEARCH) else it
+            }))
 
     fun ttsResult(message: String): JSONObject = JSONObject().put("msg", message).put("hintId", "")
 
-    fun parseSemantic(raw: String): FlymeVoiceCommand {
-        val json = JSONObject(raw)
+    fun parseSemantic(raw: String): FlymeVoiceCommand = parseSemantic(JSONObject(raw))
+
+    fun parseSemantic(json: JSONObject, debug: FlymeVoiceDebugRequest? = null): FlymeVoiceCommand {
         val semantic = json.optInt("semantic")
         return when (semantic) {
             PLAY, START, CONTINUE, CONTINUE_MUSIC -> FlymeVoiceCommand.Control.Play
@@ -202,9 +211,17 @@ internal object FlymeVoiceProtocol {
                 json.slot("search_slot_style").ifEmpty { json.slot("typeName") }.ifEmpty { json.slot("subTypeName") },
                 json.slot("originInfo"),
             )
-            SONG, ARTIST, ARTIST_SONG, ALBUM, ARTIST_ALBUM, SEARCH_SONG, SEARCH_ARTIST, SEARCH_ARTIST_SONG -> {
+            MUSIC_PLAY_SEARCH -> if (debug != null) FlymeVoiceCommand.SelectCandidate(debug)
+                else FlymeVoiceCommand.Ignored(semantic)
+            SONG, ARTIST, ARTIST_SONG, ALBUM, ARTIST_ALBUM, SEARCH_SONG, SEARCH_ARTIST, SEARCH_ARTIST_SONG,
+            MUSIC_SEARCH -> if (semantic == MUSIC_SEARCH && debug == null) {
+                FlymeVoiceCommand.Ignored(semantic)
+            } else {
                 val kind = when (semantic) {
                     SONG, SEARCH_SONG -> FlymeVoiceCommand.Search.Kind.Song
+                    MUSIC_SEARCH -> if (json.slot("titleName").isNotEmpty() && json.slot("artistName").isNotEmpty()) {
+                        FlymeVoiceCommand.Search.Kind.ArtistSong
+                    } else FlymeVoiceCommand.Search.Kind.Song
                     ARTIST, SEARCH_ARTIST -> FlymeVoiceCommand.Search.Kind.Artist
                     ARTIST_SONG, SEARCH_ARTIST_SONG -> FlymeVoiceCommand.Search.Kind.ArtistSong
                     ALBUM -> FlymeVoiceCommand.Search.Kind.Album
@@ -217,8 +234,12 @@ internal object FlymeVoiceProtocol {
                     json.slot("artistName"),
                     json.slot("asrText").ifEmpty { json.slot("originInfo") },
                     searchOnly = semantic == SEARCH_SONG || semantic == SEARCH_ARTIST || semantic == SEARCH_ARTIST_SONG,
+                    debug = when (semantic) {
+                        SONG, ARTIST_SONG, SEARCH_SONG, SEARCH_ARTIST, SEARCH_ARTIST_SONG, MUSIC_SEARCH -> debug
+                        else -> null
+                    },
                 )
-                if (search.query.isEmpty()) FlymeVoiceCommand.Ignored(semantic) else search
+                if (search.query.isEmpty() && search.debug == null) FlymeVoiceCommand.Ignored(semantic) else search
             }
             else -> FlymeVoiceCommand.Ignored(semantic)
         }.also { command ->

@@ -18,6 +18,7 @@ internal data class FlymeVoiceQueue(
     val tracks: List<Track>,
     val collection: Track? = null,
     val spokenName: String? = null,
+    val candidates: List<Track> = emptyList(),
 )
 
 internal suspend fun resolveFlymeVoiceSearch(
@@ -47,18 +48,37 @@ internal suspend fun resolveFlymeVoiceSearch(
     val titleRetry = index.requiresExactArtistSong && command.targetTitle != command.query
     if (!libraryRequest.isCompleted && titleRetry) titleRequest.start()
     val library = libraryRequest.await()
+    val collectSongs = command.debug != null && command.kind.catalogKind == CatalogKind.Song
+    suspend fun extraCatalogResults(): List<Track> = catalogRequest.await().getOrElse { error ->
+        log("kind=${command.kind} candidates=catalog-${error.javaClass.simpleName}")
+        emptyList()
+    }
+    fun songCandidates(selected: Track?, catalog: List<Track>): List<Track> =
+        (listOfNotNull(selected) + library + catalog).filter(index::accepts).distinctBy(Track::lyricsIdentity)
+
     if (index.requiresExactArtistSong) {
         val libraryExact = index.exactArtistSong(library)
+        var usedTitleResults = false
         val exact = libraryExact
             ?: catalogRequest.await().getOrNull()?.let(index::exactArtistSong)
-            ?: if (titleRetry) titleRequest.await().getOrNull()?.let(index::exactArtistSong) else null
+            ?: if (titleRetry) {
+                usedTitleResults = true
+                titleRequest.await().getOrNull()?.let(index::exactArtistSong)
+            } else null
         if (exact != null) {
-            catalogRequest.cancel()
+            val titleResults = if (collectSongs && usedTitleResults) titleRequest.await().getOrNull().orEmpty()
+                else emptyList()
             titleRequest.cancel()
             onMatch(FlymeVoiceFeedback.track(exact))
+            val candidates = if (collectSongs) {
+                songCandidates(exact, extraCatalogResults() + titleResults)
+            } else {
+                catalogRequest.cancel()
+                emptyList()
+            }
             log("kind=${command.kind} path=matched match=exact-credit id=${exact.catalogId ?: exact.id} " +
                 "name=${exact.title} queueSize=1")
-            return@coroutineScope FlymeVoiceQueue(listOf(exact))
+            return@coroutineScope FlymeVoiceQueue(listOf(exact), candidates = candidates)
         }
         log("kind=${command.kind} exact-credit=none, ranking phonetically")
     }
@@ -67,8 +87,10 @@ internal suspend fun resolveFlymeVoiceSearch(
         emptyList()
     } else emptyList()
     titleRequest.cancel()
-    var matched = index.rank(library).exact
+    val libraryMatch = index.rank(library).exact
+    var matched = libraryMatch
     var catalog = emptyList<Track>()
+    var recalled = emptyList<Track>()
     if (matched == null) {
         catalog = catalogRequest.await().getOrElse { error ->
             if (titleMatches.isEmpty()) throw error
@@ -77,13 +99,13 @@ internal suspend fun resolveFlymeVoiceSearch(
         }
         var ranked = index.rank(library, catalog + titleMatches)
         if (ranked.exact == null) {
-            val recalled = coroutineScope {
+            recalled = coroutineScope {
                 index.recallTerms().map { term -> async { search(term) } }.awaitAll().flatten()
             }
             ranked = index.rank(library, catalog + titleMatches + recalled)
         }
         matched = ranked.exact ?: ranked.phonetic
-    } else {
+    } else if (!collectSongs) {
         catalogRequest.cancel()
     }
     val selected = matched?.track ?: catalog.firstOrNull(index::accepts)
@@ -132,7 +154,19 @@ internal suspend fun resolveFlymeVoiceSearch(
     }
     log("kind=${command.kind} path=$path match=$matchType id=${identified?.catalogId ?: identified?.resourceId ?: identified?.id} " +
         "name=${selected?.title} queueSize=${queue.tracks.size}")
-    queue
+    when {
+        collectSongs -> {
+            if (libraryMatch != null) catalog = extraCatalogResults()
+            queue.copy(candidates = songCandidates(selected, catalog + titleMatches + recalled))
+        }
+        command.debug != null && command.kind == Kind.Artist -> {
+            val performer = selected?.title ?: command.targetTitle
+            val songIndex = VoiceCatalogIndex(command.copy(kind = Kind.Song, artist = performer))
+            val songs = if (selected != null) queue.tracks else catalog
+            queue.copy(candidates = songs.filter(songIndex::accepts).distinctBy(Track::lyricsIdentity))
+        }
+        else -> queue
+    }
 }
 
 internal fun matchVoiceStylePlaylist(
