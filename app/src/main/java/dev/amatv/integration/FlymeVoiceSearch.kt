@@ -18,7 +18,8 @@ internal data class FlymeVoiceQueue(
     val tracks: List<Track>,
     val collection: Track? = null,
     val spokenName: String? = null,
-    val candidates: List<Track> = emptyList(),
+    /** Other versions of a requested song, loaded after playback has been asked to start. */
+    val candidates: (suspend () -> List<Track>)? = null,
 )
 
 internal suspend fun resolveFlymeVoiceSearch(
@@ -31,6 +32,7 @@ internal suspend fun resolveFlymeVoiceSearch(
     catalogAlbum: suspend (Track) -> Track? = { null },
     index: VoiceCatalogIndex = VoiceCatalogIndex(command),
     onMatch: (FlymeVoiceFeedback) -> Unit = {},
+    collectCandidates: Boolean = command.debug != null,
 ): FlymeVoiceQueue = coroutineScope {
     suspend fun catalogSearch(term: String): Result<List<Track>> = try {
         Result.success(search(term))
@@ -48,13 +50,20 @@ internal suspend fun resolveFlymeVoiceSearch(
     val titleRetry = index.requiresExactArtistSong && command.targetTitle != command.query
     if (!libraryRequest.isCompleted && titleRetry) titleRequest.start()
     val library = libraryRequest.await()
-    val collectSongs = command.debug != null && command.kind.catalogKind == CatalogKind.Song
-    suspend fun extraCatalogResults(): List<Track> = catalogRequest.await().getOrElse { error ->
-        log("kind=${command.kind} candidates=catalog-${error.javaClass.simpleName}")
-        emptyList()
+    val collectSongs = collectCandidates && command.kind.catalogKind == CatalogKind.Song
+    // The catalog search is only waited for when it already finished; otherwise it is dropped here and run again
+    // once playback has been requested, so collecting versions never delays the first song.
+    suspend fun songCandidates(selected: Track?, known: List<Track>): suspend () -> List<Track> {
+        val finished = if (catalogRequest.isCompleted) catalogRequest.await().getOrNull() else null
+        catalogRequest.cancel()
+        return {
+            val catalog = finished ?: catalogSearch(command.query).getOrElse { error ->
+                log("kind=${command.kind} candidates=catalog-${error.javaClass.simpleName}")
+                emptyList()
+            }
+            (listOfNotNull(selected) + library + catalog + known).filter(index::accepts).distinctBy(Track::lyricsIdentity)
+        }
     }
-    fun songCandidates(selected: Track?, catalog: List<Track>): List<Track> =
-        (listOfNotNull(selected) + library + catalog).filter(index::accepts).distinctBy(Track::lyricsIdentity)
 
     if (index.requiresExactArtistSong) {
         val libraryExact = index.exactArtistSong(library)
@@ -71,10 +80,10 @@ internal suspend fun resolveFlymeVoiceSearch(
             titleRequest.cancel()
             onMatch(FlymeVoiceFeedback.track(exact))
             val candidates = if (collectSongs) {
-                songCandidates(exact, extraCatalogResults() + titleResults)
+                songCandidates(exact, titleResults)
             } else {
                 catalogRequest.cancel()
-                emptyList()
+                null
             }
             log("kind=${command.kind} path=matched match=exact-credit id=${exact.catalogId ?: exact.id} " +
                 "name=${exact.title} queueSize=1")
@@ -155,15 +164,13 @@ internal suspend fun resolveFlymeVoiceSearch(
     log("kind=${command.kind} path=$path match=$matchType id=${identified?.catalogId ?: identified?.resourceId ?: identified?.id} " +
         "name=${selected?.title} queueSize=${queue.tracks.size}")
     when {
-        collectSongs -> {
-            if (libraryMatch != null) catalog = extraCatalogResults()
-            queue.copy(candidates = songCandidates(selected, catalog + titleMatches + recalled))
-        }
+        collectSongs -> queue.copy(candidates = songCandidates(selected, catalog + titleMatches + recalled))
         command.debug != null && command.kind == Kind.Artist -> {
             val performer = selected?.title ?: command.targetTitle
             val songIndex = VoiceCatalogIndex(command.copy(kind = Kind.Song, artist = performer))
             val songs = if (selected != null) queue.tracks else catalog
-            queue.copy(candidates = songs.filter(songIndex::accepts).distinctBy(Track::lyricsIdentity))
+            val candidates = songs.filter(songIndex::accepts).distinctBy(Track::lyricsIdentity)
+            queue.copy(candidates = { candidates })
         }
         else -> queue
     }

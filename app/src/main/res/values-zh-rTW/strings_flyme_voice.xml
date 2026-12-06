@@ -2,6 +2,11 @@
 <resources>
     <string name="flyme_voice_announcements">語音播報</string>
     <string name="flyme_voice_debug">語音超級除錯</string>
+    <string name="flyme_voice_picker">語音點歌顯示其他版本</string>
+    <string name="flyme_voice_picker_title">其他版本</string>
+    <string name="flyme_voice_picker_close">關閉</string>
+    <string name="flyme_voice_picker_playing">正在播放</string>
+    <string name="flyme_voice_picker_index">第%1$d個</string>
     <string name="flyme_voice_setting">車機語音點歌（實驗）\n媒體卡片由 AM Folio 直接接入；此開關只控制語音點歌。</string>
     <string name="flyme_media_disconnected">未連線</string>
     <string name="flyme_voice_status">語音橋 · %1$s</string>

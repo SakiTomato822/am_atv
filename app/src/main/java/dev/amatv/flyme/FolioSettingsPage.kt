@@ -348,6 +348,11 @@ internal fun FolioSettingsPage(
                             onCheckedChange = voice::setAnnouncementsEnabled,
                         )
                         SettingsToggleRow(
+                            title = stringResource(R.string.flyme_voice_picker),
+                            checked = settings.flymeVoicePickerEnabled,
+                            onCheckedChange = settingsStore::setFlymeVoicePickerEnabled,
+                        )
+                        SettingsToggleRow(
                             title = stringResource(R.string.flyme_voice_debug),
                             checked = settings.flymeVoiceDebugEnabled,
                             onCheckedChange = settingsStore::setFlymeVoiceDebugEnabled,
