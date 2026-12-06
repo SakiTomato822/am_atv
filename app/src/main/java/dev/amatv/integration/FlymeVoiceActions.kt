@@ -27,6 +27,8 @@ import dev.amatv.model.matchesPlaybackQueueEntry
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -69,8 +71,10 @@ internal fun MusicServices.startFlymeVoice(
     settings: StateFlow<SettingsState>,
     navigate: (FlymeVoiceDestination) -> Unit,
     favorite: () -> Unit,
+    picker: FlymeVoicePicker,
 ) {
     flymeVoice?.startWithFeedback(scope, settings) { command, announce, candidates ->
+        if (command !is Ignored) picker.dismiss("new-command")
         val current = playback.state.value
         when (command) {
             Control.Play -> playback.requestPlayback()
@@ -107,10 +111,12 @@ internal fun MusicServices.startFlymeVoice(
                         report?.invoke(emptyList())
                         return@startWithFeedback null
                     }
+                    val offer = settings.value.flymeVoicePickerEnabled
                     return@startWithFeedback playVoiceSelection(
                         playback, target, announce, reportCandidates = report,
+                        showCandidates = if (offer) picker::show else null,
                     ) { matched ->
-                        lookupVoiceSearch(command, matched)
+                        lookupVoiceSearch(command, matched, collectCandidates = offer || debug != null)
                     }
                 }
             }
@@ -170,10 +176,11 @@ internal fun MusicServices.startFlymeVoice(
 }
 
 private suspend fun MusicServices.lookupVoiceSearch(
-    command: Search, onMatch: (FlymeVoiceFeedback) -> Unit,
+    command: Search, onMatch: (FlymeVoiceFeedback) -> Unit, collectCandidates: Boolean,
 ): FlymeVoiceQueue =
     resolveFlymeVoiceSearch(
         command,
+        collectCandidates = collectCandidates,
         search = ::search,
         artistTopSongs = api::artistTopSongsForVoice,
         collectionTracks = ::collectionTracks,
@@ -198,6 +205,7 @@ private suspend fun MusicServices.playVoiceSelection(
     target: String,
     announce: (FlymeVoiceFeedback) -> Unit,
     reportCandidates: (suspend (List<Track>) -> Unit)? = null,
+    showCandidates: ((List<Track>) -> Unit)? = null,
     resolve: suspend ((FlymeVoiceFeedback) -> Unit) -> FlymeVoiceQueue?,
 ): FlymeVoiceFeedback? {
     val missing = FlymeVoiceFeedback.notFound(target)
@@ -225,7 +233,9 @@ private suspend fun MusicServices.playVoiceSelection(
         null
     }
     val first = result?.tracks?.firstOrNull()
-    if (first == null) reportCandidates?.invoke(result?.candidates.orEmpty())
+    suspend fun load(candidates: suspend () -> List<Track>): List<Track> =
+        withContext(Dispatchers.IO) { api.withAccount { candidates() } }
+    if (first == null) reportCandidates?.invoke(result?.candidates?.let { load(it) }.orEmpty())
     if (result == null || first == null) return if (matchedAt == null) missing else failure
     if (matchedAt == null) matched(result.spokenName?.let(FlymeVoiceFeedback::playing) ?: FlymeVoiceFeedback.track(first))
     val firstBatchAt = SystemClock.elapsedRealtime()
@@ -236,17 +246,26 @@ private suspend fun MusicServices.playVoiceSelection(
     else playback.playTrack(first, if (result.tracks.size > 1) result.tracks else emptyList())
     val requestedAt = SystemClock.elapsedRealtime()
     Log.i(TAG, "stage=play-requested elapsedMs=${requestedAt - receivedAt} target=$target")
-    reportCandidates?.invoke(result.candidates)
-    val started = withTimeoutOrNull(15_000L) {
-        playback.state.first { state ->
-            val queue = playback.queueController.state.value
-            queue.sessionId != oldSession && state.isPlaying &&
-                (state.snapshot?.positionMs ?: 0L) > 0L && if (first.catalogKind == CatalogKind.Station) {
-                queue.context?.id == first.catalogId
-            } else {
-                queue.current?.track?.matchesPlaybackQueueEntry(state.track) == true &&
-                    (queue.contextEntries.any { it.track.matchesPlaybackQueueEntry(state.track) } ||
-                        result.tracks.any { state.track.matchesPlaybackQueueEntry(it) })
+    val candidates = result.candidates
+    if (candidates == null) reportCandidates?.invoke(emptyList())
+    val started = coroutineScope {
+        // Other versions load while the first song starts; the sheet appears when they arrive.
+        if (candidates != null) launch {
+            val tracks = load(candidates)
+            reportCandidates?.invoke(tracks)
+            showCandidates?.invoke(tracks)
+        }
+        withTimeoutOrNull(15_000L) {
+            playback.state.first { state ->
+                val queue = playback.queueController.state.value
+                queue.sessionId != oldSession && state.isPlaying &&
+                    (state.snapshot?.positionMs ?: 0L) > 0L && if (first.catalogKind == CatalogKind.Station) {
+                    queue.context?.id == first.catalogId
+                } else {
+                    queue.current?.track?.matchesPlaybackQueueEntry(state.track) == true &&
+                        (queue.contextEntries.any { it.track.matchesPlaybackQueueEntry(state.track) } ||
+                            result.tracks.any { state.track.matchesPlaybackQueueEntry(it) })
+                }
             }
         }
     }

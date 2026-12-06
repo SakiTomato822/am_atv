@@ -2,6 +2,11 @@
 <resources>
     <string name="flyme_voice_announcements">语音播报</string>
     <string name="flyme_voice_debug">语音超级调试</string>
+    <string name="flyme_voice_picker">语音点歌显示其他版本</string>
+    <string name="flyme_voice_picker_title">其他版本</string>
+    <string name="flyme_voice_picker_close">关闭</string>
+    <string name="flyme_voice_picker_playing">正在播放</string>
+    <string name="flyme_voice_picker_index">第%1$d个</string>
     <string name="flyme_voice_setting">车机语音点歌（实验）\n媒体卡片由 AM Folio 直接接入；此开关只控制语音点歌。</string>
     <string name="flyme_media_disconnected">未连接</string>
     <string name="flyme_voice_status">语音桥 · %1$s</string>

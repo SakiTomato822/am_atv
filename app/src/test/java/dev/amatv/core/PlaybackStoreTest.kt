@@ -361,6 +361,7 @@ class PlaybackStoreTest {
         override fun saveShuffleEnabled(enabled: Boolean) = Unit
         override fun saveAutoplayEnabled(enabled: Boolean) = Unit
         override fun saveFlymeVoiceDebugEnabled(enabled: Boolean) = Unit
+        override fun saveFlymeVoicePickerEnabled(enabled: Boolean) = Unit
         override fun saveLowPerformanceMode(mode: LowPerformanceMode) = Unit
         override fun savePlaybackJankDetected() = Unit
         override fun saveLyricsPreferred(preferred: Boolean) = Unit

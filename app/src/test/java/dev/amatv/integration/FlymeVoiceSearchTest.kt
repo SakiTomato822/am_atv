@@ -106,7 +106,28 @@ class FlymeVoiceSearchTest {
         )
 
         assertEquals(listOf(selected), queue.tracks)
-        assertEquals(listOf(selected, second), queue.candidates)
+        assertEquals(listOf(selected, second), checkNotNull(queue.candidates)())
+    }
+
+    @Test fun pickerVersionsAreSearchedOnlyAfterTheLibraryMatchIsReturned() = runTest {
+        val command = Search(Kind.Song, "First", "")
+        val selected = item("library", "First").copy(catalogId = "original")
+        val cover = item("cover", "First", artist = "Other")
+        val terms = mutableListOf<String>()
+        val queue = resolveFlymeVoiceSearch(
+            command,
+            search = { term -> terms += term; listOf(cover) },
+            artistTopSongs = { error("Unexpected artist lookup") },
+            collectionTracks = { error("Unexpected collection lookup") },
+            log = logs::add,
+            librarySearch = { _, _ -> listOf(selected) },
+            collectCandidates = true,
+        )
+
+        assertEquals(listOf(selected), queue.tracks)
+        assertTrue(terms.isEmpty())
+        assertEquals(listOf(selected, cover), checkNotNull(queue.candidates)())
+        assertEquals(listOf("First"), terms)
     }
 
     @Test fun buGaiTitleRetryFindsTheDuetInsteadOfPlayingKuBuChuLai() = runTest {

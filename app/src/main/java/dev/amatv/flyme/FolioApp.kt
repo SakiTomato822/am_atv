@@ -818,6 +818,14 @@ fun FolioApp(
                         onClose = { welcomeOpen = false },
                     )
 
+                    FolioVoicePicker(
+                        picker = app.voicePicker,
+                        lowPerformance = settingsState.lowPerformance,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(top = statusTop, bottom = navBottom, start = 24.dp, end = 24.dp),
+                    )
+
                     // Bottom transient toast matching `.toast` in H5
                     AnimatedVisibility(
                         visible = toastMessage != null,

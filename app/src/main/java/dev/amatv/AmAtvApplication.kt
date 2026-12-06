@@ -26,6 +26,7 @@ import dev.amatv.integration.LogRecorder
 import dev.amatv.integration.MusicServices
 import dev.amatv.integration.PlaybackPreferences
 import dev.amatv.integration.FlymeVoiceDestination
+import dev.amatv.integration.FlymeVoicePicker
 import dev.amatv.integration.startFlymeVoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,7 @@ class AmAtvApplication : Application() {
     val musicServices by lazy { MusicServices(this) }
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val voiceDestination = MutableStateFlow<FlymeVoiceDestination?>(null)
+    internal val voicePicker: FlymeVoicePicker by lazy { FlymeVoicePicker(applicationScope, play = { playbackStore.playTrack(it) }) }
 
     private fun openVoiceDestination(destination: FlymeVoiceDestination) {
         voiceDestination.value = destination
@@ -93,6 +95,7 @@ class AmAtvApplication : Application() {
                 navigate = ::openVoiceDestination,
                 // Voice only ever adds; an already-liked song must not raise the "can't remove" notice.
                 favorite = { if (libraryActions.state.value.current.isFavorite != true) libraryActions.toggleFavorite() },
+                picker = voicePicker,
             )
         }
     }

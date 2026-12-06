@@ -2,6 +2,11 @@
 <resources>
     <string name="flyme_voice_announcements">Voice announcements</string>
     <string name="flyme_voice_debug">Voice super debug</string>
+    <string name="flyme_voice_picker">Show other versions after a voice request</string>
+    <string name="flyme_voice_picker_title">Other versions</string>
+    <string name="flyme_voice_picker_close">Close</string>
+    <string name="flyme_voice_picker_playing">Playing</string>
+    <string name="flyme_voice_picker_index">No. %1$d</string>
     <string name="flyme_voice_setting">Car voice requests (experimental)\nAM Folio integrates directly with the car’s media card. This switch only controls voice requests.</string>
     <string name="flyme_media_disconnected">Disconnected</string>
     <string name="flyme_voice_status">Voice bridge · %1$s</string>
