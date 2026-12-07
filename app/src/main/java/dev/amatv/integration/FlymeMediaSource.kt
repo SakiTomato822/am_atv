@@ -159,7 +159,10 @@ internal class FlymeMediaSource(
             data.enforceInterface(CLIENT)
             reply.writeNoException()
             when (code) {
-                1 -> reply.writeInt(dispatch { play() })
+                1 -> {
+                    Log.i("AMATV-Play", "source=mediacenter")
+                    reply.writeInt(dispatch { play() })
+                }
                 2, 26 -> {
                     Log.i("AMATV-Pause", "source=mediacenter code=$code")
                     reply.writeInt(dispatch { pause() })

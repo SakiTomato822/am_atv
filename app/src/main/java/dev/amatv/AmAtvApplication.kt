@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.LocaleList
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.LocaleManagerCompat
 import dev.amatv.core.AccountStore
 import dev.amatv.core.ContentStore
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AmAtvApplication : Application() {
     lateinit var settingsStore: SettingsStore
@@ -97,6 +99,19 @@ class AmAtvApplication : Application() {
                 favorite = { if (libraryActions.state.value.current.isFavorite != true) libraryActions.toggleFavorite() },
                 picker = voicePicker,
             )
+        }
+    }
+
+    /** Creating the player registers the app with the car; play is asked for only if a song was playing at power-off. */
+    internal fun startAfterBoot(done: () -> Unit) {
+        applicationScope.launch {
+            val wasPlaying = withContext(Dispatchers.IO) {
+                PlaybackPreferences(this@AmAtvApplication).restoreCheckpointSession()?.wasPlaying == true
+            }
+            Log.i("AMATV-Boot", "started wasPlaying=$wasPlaying")
+            val store = playbackStore
+            if (wasPlaying) store.requestPlayback()
+            done()
         }
     }
 
