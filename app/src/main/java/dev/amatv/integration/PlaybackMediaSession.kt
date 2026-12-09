@@ -141,7 +141,7 @@ class PlaybackMediaSession(private val context: Context) {
         }
     }
 
-    /** The paused notification is still up (controls kept, service out of the foreground). */
+    /** The paused notification is still up (controls kept, service still in the foreground). */
     private var notificationPaused = false
 
     fun setCallbacks(value: Callbacks?) = onMain {

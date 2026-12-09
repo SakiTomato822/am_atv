@@ -56,37 +56,30 @@ internal fun LazyListScope.folioDetailIndexedSongs(
     keyOccurrences: MutableMap<String, Int> = mutableMapOf(),
     onPlay: (Int) -> Unit,
 ) {
-    val ranges = folioDetailColumnRanges(entries.size, columns)
+    // Numbers read across a row first, the way a printed track list does.
+    val rows = entries.chunked(columns)
     val rowKeys = stableLazyKeys(
-        ids = (0 until ranges.first().count()).map { row ->
-            ranges.mapNotNull { range ->
-                (range.first + row).takeIf { it in range }?.let { entries[it].track.id }
-            }.toString()
-        },
+        ids = rows.map { row -> row.map { it.track.id }.toString() },
         occurrences = keyOccurrences,
     )
-    items(rowKeys.size, key = { rowKeys[it] }) { row ->
+    items(rowKeys.size, key = { rowKeys[it] }) { index ->
+        val row = rows[index]
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            for (range in ranges) {
-                val pos = range.first + row
-                if (pos in range) {
-                    val entry = entries[pos]
-                    val track = entry.track
-                    FolioSongRow(
-                        track = track,
-                        index = entry.originalIndex,
-                        displayNumber = entry.displayNumber,
-                        showCover = showCover,
-                        showArtist = showArtist,
-                        isCurrent = playback.hasCurrentTrack && track.matchesPlaybackQueueEntry(playback.track),
-                        isPlaying = playback.isPlaying,
-                        onClick = { onPlay(entry.originalIndex) },
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
+            for (entry in row) {
+                val track = entry.track
+                FolioSongRow(
+                    track = track,
+                    index = entry.originalIndex,
+                    displayNumber = entry.displayNumber,
+                    showCover = showCover,
+                    showArtist = showArtist,
+                    isCurrent = playback.hasCurrentTrack && track.matchesPlaybackQueueEntry(playback.track),
+                    isPlaying = playback.isPlaying,
+                    onClick = { onPlay(entry.originalIndex) },
+                    modifier = Modifier.weight(1f),
+                )
             }
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

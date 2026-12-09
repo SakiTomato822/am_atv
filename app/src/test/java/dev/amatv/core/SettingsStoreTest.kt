@@ -50,6 +50,7 @@ class SettingsStoreTest {
         override fun saveAutoplayEnabled(enabled: Boolean) { savedAutoplayEnabled = enabled }
         override fun saveFlymeVoiceDebugEnabled(enabled: Boolean) = Unit
         override fun saveFlymeVoicePickerEnabled(enabled: Boolean) = Unit
+        override fun saveSingEnabled(enabled: Boolean) = Unit
         override fun saveLowPerformanceMode(mode: LowPerformanceMode) {
             savedLowPerformanceMode = mode
             if (mode == LowPerformanceMode.Auto) savedPlaybackJankDetected = false

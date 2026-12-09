@@ -25,7 +25,8 @@ import dev.amatv.R
  * backgrounded, and the media notification behind the system media controls (shade, lock screen,
  * car launcher cards). The notification carries the MediaSession token, so Android 13+ builds its
  * controls from the session; the explicit actions serve Android 11/12 and older car launchers.
- * While paused the notification stays, no longer in the foreground, so the controls remain.
+ * While paused the service stays in the foreground: a background service is stopped by the system
+ * about a minute after the app leaves the screen, which took the notification and its controls away.
  */
 class PlaybackService : Service() {
 
@@ -48,11 +49,6 @@ class PlaybackService : Service() {
                         startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
                     } else {
                         startForeground(NOTIFICATION_ID, notification)
-                    }
-                    ACTION_PAUSED -> {
-                        // Keep the controls; only a playing session holds the foreground.
-                        stopForeground(STOP_FOREGROUND_DETACH)
-                        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
                     }
                     else -> getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
                 }
@@ -167,7 +163,7 @@ class PlaybackService : Service() {
             send(context, ACTION_UPDATE, title, artist, playing = true)
         }
 
-        /** Paused: the notification and its controls stay, out of the foreground. */
+        /** Paused: the notification and its controls stay, and so does the foreground service. */
         fun paused(context: Context, title: String, artist: String) {
             send(context, ACTION_PAUSED, title, artist, playing = false)
         }

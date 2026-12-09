@@ -61,15 +61,6 @@ class FolioDetailTest {
     }
 
     @Test
-    fun songColumnsKeepOriginalQueueIndexes() {
-        assertEquals(listOf(0..5), folioDetailColumnRanges(6, 1))
-        assertEquals(listOf(0..2, 3..4), folioDetailColumnRanges(5, 2))
-        assertEquals(listOf(0..3, 4..7, 8..9), folioDetailColumnRanges(10, 3))
-        assertEquals(listOf(0), folioDetailColumnRanges(1, 3).flatten())
-        assertTrue(folioDetailColumnRanges(0, 3).flatten().isEmpty())
-    }
-
-    @Test
     fun detailStackReturnsThroughRepeatedEntriesToRoot() {
         val entry = MockCatalog.tracks.first()
         val album = entry.copy(id = "album", catalogKind = CatalogKind.Album)

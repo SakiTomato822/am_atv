@@ -362,6 +362,7 @@ class PlaybackStoreTest {
         override fun saveAutoplayEnabled(enabled: Boolean) = Unit
         override fun saveFlymeVoiceDebugEnabled(enabled: Boolean) = Unit
         override fun saveFlymeVoicePickerEnabled(enabled: Boolean) = Unit
+        override fun saveSingEnabled(enabled: Boolean) = Unit
         override fun saveLowPerformanceMode(mode: LowPerformanceMode) = Unit
         override fun savePlaybackJankDetected() = Unit
         override fun saveLyricsPreferred(preferred: Boolean) = Unit
@@ -922,6 +923,38 @@ class PlaybackStoreTest {
             assertEquals(1, h.store.queueController.state.value.history.size)
             assertEquals(s1.id, h.store.queueController.state.value.history[0].track.id)
             assertEquals(2, h.player.prepareCalls.size)
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun systemShowsRequestedSongAsLoadingBeforeMusicKitReportsIt() = runBlocking {
+        val h = createHarness(coroutineContext)
+        try {
+            h.store.attach()
+            yield()
+            val first = song("601")
+            val second = song("602")
+            h.store.playTrack(first, listOf(first, second))
+            yield()
+            h.player.emit(snapshot(first, 1L, positionMs = 5_000L, isPlaying = true))
+            assertEquals(first.id, h.player.publishedSnapshots.last().first.currentTrack?.id)
+
+            h.store.playTrack(second, listOf(first, second))
+            val loading = h.player.publishedSnapshots.last().first
+            assertEquals(second.id, loading.currentTrack?.id)
+            assertFalse(loading.isPlaying)
+            assertTrue(loading.isBuffering)
+            assertEquals(0L, loading.positionMs)
+            yield()
+
+            val count = h.player.publishedSnapshots.size
+            h.player.emit(snapshot(first, 2L, positionMs = 6_000L, isPlaying = true))
+            assertEquals(count, h.player.publishedSnapshots.size)
+            h.player.emit(snapshot(second, 2L, positionMs = 300L, isPlaying = true))
+            assertEquals(second.id, h.player.publishedSnapshots.last().first.currentTrack?.id)
+            assertTrue(h.player.publishedSnapshots.last().first.isPlaying)
         } finally {
             h.close()
         }

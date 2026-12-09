@@ -412,6 +412,11 @@ class PlaybackStore(
                 .collect(queueController::setInfinite)
         }
 
+        coroutineScope.launch {
+            settingsStore.state.map { it.singEnabled }.distinctUntilChanged()
+                .collect { dev.amatv.integration.SingTap.amount = if (it) 1f else 0f }
+        }
+
         // Fade at gapless song changes, chosen per kind of queue in Settings.
         if (flymeAuto) {
             coroutineScope.launch {
@@ -760,6 +765,7 @@ class PlaybackStore(
         commandFailureFlow.value = null
         // Stations intentionally resolve to individual song items; only gate exact song requests.
         pendingRequestedSongCatalogId = nextTrack.catalogId.takeIf { nextTrack.catalogKind == CatalogKind.Song }
+        publishRequestedTrack(nextTrack, resumePositionMs)
         playbackRequestJob = coroutineScope.launch {
             try {
                 var nativeGeneration = when {
@@ -795,6 +801,7 @@ class PlaybackStore(
                 throw cancelled
             } catch (error: Throwable) {
                 if (selection == selectionGeneration) {
+                    publishRequestedTrack(nextTrack, resumePositionMs, error.message ?: AppText.text(R.string.app_song_load_failed))
                     commandFailureFlow.value = Triple(
                         selection,
                         classifyPlaybackFailure(null, null, null, error),
@@ -1233,6 +1240,36 @@ class PlaybackStore(
                 playbackMessage = message,
             )
         }
+    }
+
+    /**
+     * Tells the system and the car about the requested song at once, as loading, instead of leaving the
+     * previous song there until MusicKit reports the new one (or forever when it fails). The app's own
+     * snapshot is untouched; the next accepted MusicKit snapshot replaces this one.
+     */
+    private fun publishRequestedTrack(track: Track, positionMs: Long, errorMessage: String? = null) {
+        val base = rawSystemSnapshot ?: return
+        val live = queueController.state.value
+        player.publishSystemPlayback(
+            base.copy(
+                currentTrack = track,
+                hasPlayerCurrentTrack = false,
+                positionMs = positionMs,
+                durationMs = track.durationMs,
+                isPlaying = false,
+                isBuffering = errorMessage == null && _state.value.playWhenReady,
+                errorMessage = errorMessage,
+                notice = null,
+                gaplessAdvanceCatalogId = null,
+                capturedAtElapsedRealtimeMs = clock(),
+                isEnded = false,
+                isPrepared = false,
+                failureKind = null,
+                isLiveStream = false,
+            ),
+            live.canSkipNext,
+            live.canSkipPrevious,
+        )
     }
 
     private fun publishSystemSnapshot(snapshot: PlaybackSnapshot) {

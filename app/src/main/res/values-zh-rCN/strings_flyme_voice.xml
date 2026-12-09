@@ -15,4 +15,5 @@
     <string name="flyme_voice_connected">已连接</string>
     <string name="flyme_voice_declared">已声明</string>
     <string name="flyme_voice_unavailable">不可用</string>
+    <string name="sing_reduce_vocals">Sing：减弱人声（实验）</string>
 </resources>
