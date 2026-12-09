@@ -60,15 +60,6 @@ internal fun folioDetailLayout(tier: FolioTier): FolioDetailLayout = when (tier)
 internal val folioDetailTopMargin = 12.dp
 internal val folioDetailBodyGap = 10.dp
 
-/** Balances the columns while keeping reading order down each column, as in H5 CSS columns. */
-internal fun folioDetailColumnRanges(count: Int, columns: Int): List<IntRange> {
-    val rows = (count + columns - 1) / columns
-    return List(columns) { column ->
-        val start = column * rows
-        start until minOf(start + rows, count)
-    }
-}
-
 @Composable
 internal fun FolioDetailHeader(
     item: Track,

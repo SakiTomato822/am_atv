@@ -153,7 +153,7 @@ internal fun FolioCollectionDetail(
                     )
                 }
             } else {
-                folioDetailSongs(songs, layout.collectionColumns, 40.dp, playback, false, !album) { index ->
+                folioDetailSongs(songs, if (album) layout.collectionColumns else 1, 40.dp, playback, !album, !album) { index ->
                     onPlayCollection(playbackCollection, songs, index, false)
                 }
             }

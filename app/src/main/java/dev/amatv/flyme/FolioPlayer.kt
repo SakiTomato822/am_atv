@@ -728,14 +728,20 @@ internal fun FolioNowPlayingSurface(
                     },
                 )
 
-                // Soft adaptive top scrim behind Poster header: omits milky veil over dark cover photos in Light mode.
+                // Soft adaptive top scrim behind the header: omits milky veil over dark cover photos in Light mode.
+                // Full strength over the Poster's cover photo; lighter elsewhere, where a busy backdrop can still
+                // put a bright shape right under the title.
                 val scrimColor = resolvePosterTopScrimColor(
                     isLight = isLight,
                     useDarkHeaderInk = headerColors.fg != Color.White,
                     lightBaseColor = baseColor,
                     darkBgColor = palette.bg,
                 )
-                val targetScrimAlpha = if (displayState == FolioPlayerDisplayState.Poster && scrimColor != Color.Transparent) 1f else 0f
+                val targetScrimAlpha = when {
+                    scrimColor == Color.Transparent -> 0f
+                    displayState == FolioPlayerDisplayState.Poster -> 1f
+                    else -> 0.6f
+                }
                 val posterScrimAlpha = if (lowPerformance) targetScrimAlpha else animateFloatAsState(
                     targetValue = targetScrimAlpha,
                     animationSpec = tween(if (reducedMotion) 0 else BACKDROP_STYLE_CROSSFADE_MS),

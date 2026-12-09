@@ -353,6 +353,11 @@ internal fun FolioSettingsPage(
                             onCheckedChange = settingsStore::setFlymeVoicePickerEnabled,
                         )
                         SettingsToggleRow(
+                            title = stringResource(R.string.sing_reduce_vocals),
+                            checked = settings.singEnabled,
+                            onCheckedChange = settingsStore::setSingEnabled,
+                        )
+                        SettingsToggleRow(
                             title = stringResource(R.string.flyme_voice_debug),
                             checked = settings.flymeVoiceDebugEnabled,
                             onCheckedChange = settingsStore::setFlymeVoiceDebugEnabled,

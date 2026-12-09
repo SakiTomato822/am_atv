@@ -988,11 +988,30 @@ internal fun FolioExpandedSubtitle(
                 measureSubtitleWidthDp(textMeasurer, cleanAlbum, textStyle, density)
             }
             val totalDp = artistFullDp + sepFullDp + albumFullDp
-            val artistWidthMod = if (totalDp <= maxWidthDp) {
-                Modifier
-            } else {
-                val budgetForArtistAndAlbum = (maxWidthDp - sepFullDp).coerceAtLeast(16.dp)
-                Modifier.widthIn(max = budgetForArtistAndAlbum * 0.45f)
+            if (totalDp > maxWidthDp) {
+                // Too long for the line: artist and album scroll past as one piece. A moving line cannot hold
+                // two tap targets, so it opens the album, whose page links to the artist.
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .folioPressable(
+                            isLight = isLight,
+                            role = Role.Button,
+                            onClick = onOpenAlbum,
+                        ),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    FolioMarqueeText(
+                        text = cleanArtist + separator + cleanAlbum,
+                        color = color,
+                        fontFamily = fontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = fontSize,
+                        resetKey = resetKey ?: (cleanArtist + cleanAlbum),
+                    )
+                }
+                return@BoxWithConstraints
             }
 
             Row(
@@ -1000,7 +1019,7 @@ internal fun FolioExpandedSubtitle(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    modifier = artistWidthMod
+                    modifier = Modifier
                         .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .folioPressable(

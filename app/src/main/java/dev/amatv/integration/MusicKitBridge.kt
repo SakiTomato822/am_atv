@@ -1170,6 +1170,7 @@ class MusicKitBridge(
                         NativePlaybackCommand.Play -> {
                             if (BuildConfig.FLYME_UI_PREVIEW) Log.d(TAG, "Play command generation=$generation")
                             trace?.timing?.mark(GaplessStage.Play, SystemClock.elapsedRealtime())
+                            if (!SingTap.attach(currentController)) Log.w(TAG, "Sing: no renderer to attach to")
                             currentController.callVoid("play")
                         }
                         NativePlaybackCommand.Pause -> currentController.callVoid("pause")
