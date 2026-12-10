@@ -88,7 +88,7 @@ android {
                 }
             }
             applicationIdSuffix = ".flyme"
-            versionNameSuffix = "-flyme.27"
+            versionNameSuffix = "-flyme.28-beta.1"
             manifestPlaceholders["flymeApplicationLabel"] = "@string/flyme_app_name"
             manifestPlaceholders["flymeRadioProbeEnabled"] = "false"
             matchingFallbacks += "release"
@@ -163,7 +163,7 @@ androidComponents {
         variant.enable = variant.buildType == "flymeGecko"
     }
     onVariants(selector().withBuildType("flymeGecko")) { variant ->
-        variant.outputs.forEach { it.versionCode.set(65) }
+        variant.outputs.forEach { it.versionCode.set(66) }
         // Direct APK distribution benefits from compressed browser binaries.
         // Android extracts the selected architecture once during installation.
         variant.packaging.jniLibs.useLegacyPackaging.set(true)

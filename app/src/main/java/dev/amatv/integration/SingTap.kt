@@ -12,12 +12,14 @@ import java.nio.ByteBuffer
  * song and its lyrics stay in step.
  */
 internal object SingTap {
-    /** 0 leaves the song alone, 1 removes the whole vocal band of the centre. */
+    /** 0 leaves the song alone, 1 turns a centred voice as far down as the filter can. */
     @Volatile var amount = 0f
 
     private const val TAG = "AMATV-Sing"
     private const val RENDERER = "com.apple.android.music.playback.e.g"
     private const val PCM_16BIT = 2
+    /** AudioSink.reset() in the SDK's ExoPlayer build (play=a, handleDiscontinuity=b, ..., pause=h, reset=i). */
+    private const val SINK_RESET = "i"
     private val filter = SingFilter()
 
     /** Returns false while the player has not built its renderer yet. */
@@ -29,19 +31,29 @@ internal object SingTap {
         var sampleRate = 44_100
         var stereo16 = false
         var lastTimeUs = Long.MIN_VALUE
+        var filtering = false
         field.set(renderer, Proxy.newProxyInstance(field.type.classLoader, arrayOf(field.type)) { _, method, args ->
             val values = args ?: emptyArray()
             if (values.size == 8) {
                 // configure(mime, channels, sampleRate, encoding, ...)
                 sampleRate = values[2] as Int
                 stereo16 = values[1] == 2 && values[3] == PCM_16BIT
+                filter.reset()
                 Log.i(TAG, "format channels=${values[1]} rate=$sampleRate encoding=${values[3]}")
+            } else if (values.isEmpty() && method.name == SINK_RESET) {
+                // A seek or a new item flushes the sink; what the filter holds belongs to the old position.
+                filter.reset()
             } else if (values.size == 2 && values[0] is ByteBuffer) {
                 // The sink is offered the same buffer again until it has taken all of it.
                 val timeUs = values[1] as Long
                 val strength = amount
-                if (timeUs != lastTimeUs && stereo16 && strength > 0f) {
-                    filter.process(values[0] as ByteBuffer, sampleRate, strength)
+                if (timeUs != lastTimeUs && stereo16) {
+                    if (strength > 0f) {
+                        filter.process(values[0] as ByteBuffer, sampleRate, strength)
+                    } else if (filtering) {
+                        filter.reset()
+                    }
+                    filtering = strength > 0f
                 }
                 lastTimeUs = timeUs
             }

@@ -289,6 +289,19 @@ internal fun FolioSettingsPage(
                         )
                     }
                     SettingsRow(
+                        title = stringResource(R.string.sing_reduce_vocals),
+                        subtitle = stringResource(R.string.sing_reduce_vocals_summary),
+                        controlBelow = true,
+                    ) {
+                        FolioSegmentedPills(
+                            options = listOf(0, 25, 50, 75, 100).map { level ->
+                                level to if (level == 0) stringResource(R.string.playback_loudness_off) else "$level%"
+                            },
+                            selected = settings.singLevel,
+                            onSelect = settingsStore::setSingLevel,
+                        )
+                    }
+                    SettingsRow(
                         title = stringResource(R.string.playback_fade_title),
                         subtitle = stringResource(R.string.playback_fade_summary),
                         showDivider = false,
@@ -351,11 +364,6 @@ internal fun FolioSettingsPage(
                             title = stringResource(R.string.flyme_voice_picker),
                             checked = settings.flymeVoicePickerEnabled,
                             onCheckedChange = settingsStore::setFlymeVoicePickerEnabled,
-                        )
-                        SettingsToggleRow(
-                            title = stringResource(R.string.sing_reduce_vocals),
-                            checked = settings.singEnabled,
-                            onCheckedChange = settingsStore::setSingEnabled,
                         )
                         SettingsToggleRow(
                             title = stringResource(R.string.flyme_voice_debug),
