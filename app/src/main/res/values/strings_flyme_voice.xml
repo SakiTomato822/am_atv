@@ -16,5 +16,6 @@
     <string name="flyme_voice_declared">Declaration acknowledged</string>
     <string name="flyme_voice_unavailable">Unavailable</string>
     <string name="sing_reduce_vocals">Sing (experimental)</string>
-    <string name="sing_reduce_vocals_summary">How far the centred lead vocal goes down. Intros, breaks and solos are mostly left alone; sound runs about 35 ms late while on.</string>
+    <string name="sing_reduce_vocals_summary">How far the centred lead vocal goes down; also on the microphone button in the player. Stronger goes past 100% and takes more of the centre with it. Intros, breaks and solos are mostly left alone; sound runs about 35 ms late while on.</string>
+    <string name="sing_level_stronger">Stronger</string>
 </resources>

@@ -36,6 +36,13 @@ class SingFilterTest {
         assertTrue(half > full + 3.0)
     }
 
+    @Test fun theStrongerStepTakesMoreThanFull() {
+        val voice = voice(8_000.0)
+        val full = gainDb(voice, filtered(voice, 1f))
+        val stronger = gainDb(voice, filtered(voice, SingFilter.MAX_STRENGTH))
+        assertTrue(stronger < full - 3.0)
+    }
+
     @Test fun bassAndSideInstrumentsPassUnchanged() {
         val bass = sine(60.0, side = false)
         assertTrue(abs(gainDb(bass, filtered(bass))) < 0.2)

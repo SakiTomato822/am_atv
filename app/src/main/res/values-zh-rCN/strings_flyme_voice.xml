@@ -16,5 +16,6 @@
     <string name="flyme_voice_declared">已声明</string>
     <string name="flyme_voice_unavailable">不可用</string>
     <string name="sing_reduce_vocals">Sing（实验）</string>
-    <string name="sing_reduce_vocals_summary">减弱居中主唱的力度。前奏、间奏和独奏基本不处理；开启时声音约晚 35 毫秒。</string>
+    <string name="sing_reduce_vocals_summary">减弱居中主唱的力度，播放页的麦克风按钮也能调。“加强”比 100% 更狠，居中乐器也会多减一些。前奏、间奏和独奏基本不处理；开启时声音约晚 35 毫秒。</string>
+    <string name="sing_level_stronger">加强</string>
 </resources>
