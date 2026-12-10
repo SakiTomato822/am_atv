@@ -53,7 +53,8 @@ data class SettingsState(
     val cachePrefetchNextTwo: Boolean = true,
     val flymeVoiceDebugEnabled: Boolean = false,
     val flymeVoicePickerEnabled: Boolean = true,
-    val singEnabled: Boolean = false,
+    /** Sing strength in percent; 0 is off. */
+    val singLevel: Int = 0,
 ) {
     val autoLowPerformanceReason: AutoLowPerformanceReason?
         get() = when {
@@ -92,7 +93,7 @@ interface SettingsStorage {
     fun savePlaybackJankDetected()
     fun saveFlymeVoiceDebugEnabled(enabled: Boolean)
     fun saveFlymeVoicePickerEnabled(enabled: Boolean)
-    fun saveSingEnabled(enabled: Boolean)
+    fun saveSingLevel(percent: Int)
 
     fun saveLyricsPreferred(preferred: Boolean)
     fun saveLyricOffsetMs(offsetMs: Long)
@@ -168,7 +169,8 @@ class SharedPreferencesSettingsStorage(context: Context) : SettingsStorage {
             cachePrefetchNextTwo = cachePrefs.getBoolean(KEY_CACHE_PREFETCH_NEXT_TWO, true),
             flymeVoiceDebugEnabled = playbackPrefs.getBoolean(KEY_FLYME_VOICE_DEBUG, false),
             flymeVoicePickerEnabled = playbackPrefs.getBoolean(KEY_FLYME_VOICE_PICKER, true),
-            singEnabled = playbackPrefs.getBoolean(KEY_SING, false),
+            // 27 stored an on/off switch, which meant full strength.
+            singLevel = playbackPrefs.getInt(KEY_SING_LEVEL, if (playbackPrefs.getBoolean(KEY_SING, false)) 100 else 0),
         )
     }
 
@@ -192,8 +194,8 @@ class SharedPreferencesSettingsStorage(context: Context) : SettingsStorage {
         playbackPrefs.edit().putBoolean(KEY_FLYME_VOICE_PICKER, enabled).apply()
     }
 
-    override fun saveSingEnabled(enabled: Boolean) {
-        playbackPrefs.edit().putBoolean(KEY_SING, enabled).apply()
+    override fun saveSingLevel(percent: Int) {
+        playbackPrefs.edit().putInt(KEY_SING_LEVEL, percent).apply()
     }
 
     override fun saveLowPerformanceMode(mode: LowPerformanceMode) {
@@ -308,6 +310,7 @@ class SharedPreferencesSettingsStorage(context: Context) : SettingsStorage {
         const val KEY_FLYME_VOICE_DEBUG = "pref_playback_flyme_voice_debug"
         const val KEY_FLYME_VOICE_PICKER = "pref_playback_flyme_voice_picker"
         const val KEY_SING = "pref_playback_sing"
+        const val KEY_SING_LEVEL = "pref_playback_sing_level"
     }
 }
 
@@ -373,9 +376,9 @@ class SettingsStore(
         mutableState.value = mutableState.value.copy(flymeVoicePickerEnabled = enabled)
     }
 
-    fun setSingEnabled(enabled: Boolean) {
-        storage.saveSingEnabled(enabled)
-        mutableState.value = mutableState.value.copy(singEnabled = enabled)
+    fun setSingLevel(percent: Int) {
+        storage.saveSingLevel(percent)
+        mutableState.value = mutableState.value.copy(singLevel = percent)
     }
 
     fun setLyricOffsetMs(offsetMs: Long) {

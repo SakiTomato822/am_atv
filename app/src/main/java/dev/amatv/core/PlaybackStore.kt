@@ -413,8 +413,8 @@ class PlaybackStore(
         }
 
         coroutineScope.launch {
-            settingsStore.state.map { it.singEnabled }.distinctUntilChanged()
-                .collect { dev.amatv.integration.SingTap.amount = if (it) 1f else 0f }
+            settingsStore.state.map { it.singLevel }.distinctUntilChanged()
+                .collect { dev.amatv.integration.SingTap.amount = it / 100f }
         }
 
         // Fade at gapless song changes, chosen per kind of queue in Settings.
