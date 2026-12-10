@@ -12,7 +12,7 @@ import java.nio.ByteBuffer
  * song and its lyrics stay in step.
  */
 internal object SingTap {
-    /** 0 leaves the song alone, 1 turns a centred voice as far down as the filter can. */
+    /** 0 leaves the song alone, 1 is full strength and [SingFilter.MAX_STRENGTH] the stronger step above it. */
     @Volatile var amount = 0f
 
     private const val TAG = "AMATV-Sing"
@@ -32,6 +32,7 @@ internal object SingTap {
         var stereo16 = false
         var lastTimeUs = Long.MIN_VALUE
         var filtering = false
+        var buffers = 0
         field.set(renderer, Proxy.newProxyInstance(field.type.classLoader, arrayOf(field.type)) { _, method, args ->
             val values = args ?: emptyArray()
             if (values.size == 8) {
@@ -50,6 +51,9 @@ internal object SingTap {
                 if (timeUs != lastTimeUs && stereo16) {
                     if (strength > 0f) {
                         filter.process(values[0] as ByteBuffer, sampleRate, strength)
+                        if (++buffers % 20 == 0) {
+                            Log.i(TAG, "amount=$strength gate=${"%.2f".format(filter.gate)} cut=${"%.2f".format(filter.meanCut)}")
+                        }
                     } else if (filtering) {
                         filter.reset()
                     }

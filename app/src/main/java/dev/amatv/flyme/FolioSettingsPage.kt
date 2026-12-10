@@ -294,9 +294,7 @@ internal fun FolioSettingsPage(
                         controlBelow = true,
                     ) {
                         FolioSegmentedPills(
-                            options = listOf(0, 25, 50, 75, 100).map { level ->
-                                level to if (level == 0) stringResource(R.string.playback_loudness_off) else "$level%"
-                            },
+                            options = FOLIO_SING_LEVELS.map { level -> level to folioSingLevelLabel(level) },
                             selected = settings.singLevel,
                             onSelect = settingsStore::setSingLevel,
                         )

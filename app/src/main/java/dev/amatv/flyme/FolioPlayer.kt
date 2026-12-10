@@ -400,6 +400,9 @@ internal fun BoxScope.FolioPlayerLayer(
             }
         }
         LaunchedEffect(posterPreferred) { showStyleToggleHint = false }
+        val singLevel = rememberUpdatedState(settings.singLevel)
+        val singControl = remember(settingsStore) { FolioSingControl(singLevel, settingsStore::setSingLevel) }
+        CompositionLocalProvider(LocalFolioSing provides singControl) {
         FolioNowPlayingSurface(
             track = track,
             displayedLines = displayedLines,
@@ -544,6 +547,7 @@ internal fun BoxScope.FolioPlayerLayer(
                 onLyricOffsetChange = settingsStore::setLyricOffsetMs,
                 onDismiss = { lyricsSettingsOpen = false },
             )
+        }
         }
     }
 }

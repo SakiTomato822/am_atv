@@ -7,6 +7,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -53,7 +54,12 @@ internal class SingFilter {
     private val floorEnv = FloatArray(HALF + 1)
     private val modulation = FloatArray(HALF + 1)
     private val cut = FloatArray(HALF + 1)
-    private var gate = 0f
+    /** How open the voice gate is, 0..1, as of the last hop. */
+    var gate = 0f
+        private set
+    /** The average cut over the voice band in the last hop, 0..1. */
+    var meanCut = 0f
+        private set
     private var frames = 0
 
     private var rate = 0
@@ -70,7 +76,10 @@ internal class SingFilter {
         ringWrite = 0; hop = 0; outRead = 0; outWrite = 0; warmup = LATENCY_FRAMES; gate = 0f; frames = 0
     }
 
-    /** Filters 16-bit stereo PCM in place from position to limit; [amount] 0..1 scales how far a voice goes down. */
+    /**
+     * Filters 16-bit stereo PCM in place from position to limit. [amount] 0..1 scales how far a voice goes down;
+     * 1..[MAX_STRENGTH] is the stronger step above full.
+     */
     fun process(pcm: ByteBuffer, sampleRate: Int, amount: Float) {
         if (sampleRate != rate) design(sampleRate)
         val samples = pcm.duplicate().order(ByteOrder.LITTLE_ENDIAN)
@@ -116,7 +125,10 @@ internal class SingFilter {
         kFormantHi = (3550.0 * N / sampleRate).toInt().coerceAtMost(HALF)
     }
 
-    private fun frame(amount: Float) {
+    private fun frame(strength: Float) {
+        // Above 1 the extra step widens what counts as centre and deepens the cut, up to the "stronger" setting.
+        val amount = min(strength, 1f)
+        val extra = ((strength - 1f) / (MAX_STRENGTH - 1f)).coerceIn(0f, 1f)
         for (n in 0 until N) {
             val p = (ringWrite + n) and MASK
             re[n] = ringL[p] * window[n]
@@ -145,7 +157,7 @@ internal class SingFilter {
             val mid = mRe[k] * mRe[k] + mIm[k] * mIm[k]
             val side = sRe[k] * sRe[k] + sIm[k] * sIm[k]
             val ratio = max(0f, mid - side) / (mid + side + EPS)
-            pan[k] = ratio * sqrt(ratio)
+            pan[k] = if (extra == 0f) ratio * sqrt(ratio) else ratio.pow(1.5f - extra)
             val level = sqrt(mid) * pan[k]
             centre[k] = level
             fastEnv[k] += ALPHA_FAST * (level - fastEnv[k])
@@ -161,6 +173,7 @@ internal class SingFilter {
             ((sqrt(modulationEnergy / (centreEnergy + 1.0)).toFloat() - GATE_FROM) / GATE_SPAN).coerceIn(0f, 1f)
         gate += (if (score > gate) ALPHA_GATE_OPEN else ALPHA_GATE_CLOSE) * (score - gate)
 
+        var cutSum = 0f
         for (k in 0..HALF) {
             var keep = 1f
             if (k in kMin..kMax) {
@@ -170,7 +183,8 @@ internal class SingFilter {
                 val voice = min(1f, 0.65f * moving + 0.55f * excess)
                 val target = (amount * band[k] * pan[k] * gate * voice).coerceIn(0f, 1f)
                 cut[k] = 0.5f * (cut[k] + target)
-                keep = 1f - cut[k]
+                cutSum += cut[k]
+                keep = if (extra == 0f) 1f - cut[k] else (1f - cut[k]).pow(1f + 2f * extra)
             }
             val outMRe = mRe[k] * keep
             val outMIm = mIm[k] * keep
@@ -183,6 +197,7 @@ internal class SingFilter {
                 re[N - k] = lRe + rIm; im[N - k] = rRe - lIm
             }
         }
+        meanCut = cutSum / (kMax - kMin + 1)
         fft(inverse = true)
 
         // Sine analysis and synthesis windows at 75% overlap sum to 2.
@@ -240,6 +255,7 @@ internal class SingFilter {
         private const val H = 512
         private const val HALF = N / 2
         const val LATENCY_FRAMES = N - H
+        const val MAX_STRENGTH = 1.25f
         private const val EPS = 1e-6f
         private const val ALPHA_FAST = 0.40f
         private const val ALPHA_SLOW = 0.044f

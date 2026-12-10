@@ -380,6 +380,16 @@ internal fun FolioPlayerHeader(
                 )
             }
 
+            LocalFolioSing.current?.let { sing ->
+                FolioSingButton(
+                    control = sing,
+                    size = tierSpec.pib,
+                    tint = headerTint,
+                    accent = if (accentColor.alpha > 0f) accentColor else favoriteAccent,
+                    glassIsLight = headerGlassLight,
+                )
+            }
+
             val anchors = LocalFolioPlayerAnchors.current
             val modeCd = stringResource(
                 if (isPosterMode) R.string.folio_player_toggle_lyrics else R.string.folio_player_toggle_poster,
