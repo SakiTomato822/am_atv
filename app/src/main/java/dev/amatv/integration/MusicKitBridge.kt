@@ -257,7 +257,7 @@ class MusicKitBridge(
         if (rebuilding) {
             transition?.mark(GaplessStage.Rebuild, SystemClock.elapsedRealtime())
             if (nativeQueueEdited) Log.i(TAG, "Rebuilding controller after a gapless queue edit")
-            release()
+            release(awaitCleanup = true)
         }
         nativeQueueEdited = false
         val generation = prepareGeneration.incrementAndGet()
@@ -755,7 +755,12 @@ class MusicKitBridge(
     fun playbackSnapshot(): PlaybackSnapshot? = latestSnapshot
 
     @Synchronized
-    fun release() {
+    /**
+     * [awaitCleanup] holds the caller until the old controller has let go: MusicKit shares one audio renderer
+     * between controllers, and a new controller that starts while the old one is still pausing can leave that
+     * renderer wedged with no song ever loading again (car log, 2026-12-11).
+     */
+    fun release(awaitCleanup: Boolean = false) {
         prepareGeneration.incrementAndGet()
         stopPlaybackPolls()
         snapshotScheduled = false
@@ -785,7 +790,16 @@ class MusicKitBridge(
             oldThread?.quitSafely()
             Unit
         }
-        if (oldHandler == null || !oldHandler.post(cleanup)) cleanup()
+        if (awaitCleanup) {
+            val done = java.util.concurrent.CountDownLatch(1)
+            if (oldHandler == null || oldHandler.looper.isCurrentThread || !oldHandler.post { cleanup(); done.countDown() }) {
+                cleanup()
+            } else if (!done.await(CLEANUP_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                Log.w(TAG, "Old controller still releasing after ${CLEANUP_WAIT_MS} ms; starting the new one anyway")
+            }
+        } else if (oldHandler == null || !oldHandler.post(cleanup)) {
+            cleanup()
+        }
         controllerListener = null
         controller = null
         latestSnapshot = null
@@ -1468,6 +1482,7 @@ class MusicKitBridge(
     }.isSuccess
 
     private companion object Constants {
+        const val CLEANUP_WAIT_MS = 2_000L
         const val AUTH_FACTORY = "com.apple.android.sdk.authentication.AuthenticationFactory"
         const val TOKEN_PROVIDER = "com.apple.android.sdk.authentication.TokenProvider"
         const val PLAYER_FACTORY =
