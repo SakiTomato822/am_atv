@@ -3,8 +3,10 @@ package dev.amatv.flyme
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,13 +27,16 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -64,8 +69,10 @@ internal fun folioSingLevelLabel(level: Int): String = when (level) {
 
 /**
  * The player's Sing button, after Apple Music Sing: a microphone that lights up while Sing is on and opens a
- * vertical slider; up takes more of the voice away, and the top step is the stronger one.
+ * vertical slider; up takes more of the voice away, and the top step is the stronger one. A double tap switches
+ * between off and 100% without opening the slider.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FolioSingButton(
     control: FolioSingControl,
@@ -85,11 +92,10 @@ internal fun FolioSingButton(
                 .folioPlayerGlass(isLight = glassIsLight, shape = CircleShape)
                 .clip(CircleShape)
                 .then(if (on) Modifier.background(accent.copy(alpha = 0.85f)) else Modifier)
-                .folioPressable(
-                    compact = true,
-                    isLight = glassIsLight,
+                .combinedClickable(
                     role = Role.Button,
                     onClick = { open = !open },
+                    onDoubleClick = { control.setLevel(if (on) 0 else FULL_LEVEL) },
                 )
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
@@ -123,48 +129,64 @@ internal fun FolioSingButton(
 @Composable
 private fun FolioSingSlider(level: Int, onLevel: (Int) -> Unit, accent: Color, isLight: Boolean) {
     val fontFamily = LocalFolioFontFamily.current
+    val haptics = LocalHapticFeedback.current
     val panel = if (isLight) Color.White.copy(alpha = 0.94f) else Color(0xFF1E1E22).copy(alpha = 0.94f)
     val fg = if (isLight) Color(0xFF1C1C1E) else Color.White
-    val track = fg.copy(alpha = 0.12f)
     val steps = FOLIO_SING_LEVELS.size - 1
-    val index = FOLIO_SING_LEVELS.indexOf(level).coerceAtLeast(0)
-    val fill by animateFloatAsState(index.toFloat() / steps, label = "singFill")
-    var trackHeight by remember { mutableStateOf(1f) }
-    fun pick(y: Float) {
-        val step = ((1f - y / trackHeight) * steps).roundToInt().coerceIn(0, steps)
-        val next = FOLIO_SING_LEVELS[step]
-        if (next != level) onLevel(next)
+    val currentLevel by rememberUpdatedState(level)
+    val setLevel by rememberUpdatedState(onLevel)
+    // While a finger is down the fill follows it exactly; it settles on the nearest step when the finger lifts.
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val settled = FOLIO_SING_LEVELS.indexOf(level).coerceAtLeast(0).toFloat() / steps
+    val fill by animateFloatAsState(dragFraction ?: settled, label = "singFill")
+    val shownLevel = dragFraction?.let { FOLIO_SING_LEVELS[(it * steps).roundToInt()] } ?: level
+    fun follow(y: Float, height: Float) {
+        val fraction = (1f - y / height).coerceIn(0f, 1f)
+        dragFraction = fraction
+        val next = FOLIO_SING_LEVELS[(fraction * steps).roundToInt()]
+        if (next != currentLevel) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            setLevel(next)
+        }
     }
     Column(
         modifier = Modifier
-            .width(92.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .width(104.dp)
+            .clip(RoundedCornerShape(30.dp))
             .background(panel)
-            .border(1.dp, fg.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+            .border(1.dp, fg.copy(alpha = 0.08f), RoundedCornerShape(30.dp))
             .padding(vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = folioSingLevelLabel(level),
+            text = folioSingLevelLabel(shownLevel),
             color = fg,
             fontFamily = fontFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
+            fontSize = 16.sp,
         )
         Box(
             modifier = Modifier
-                .width(56.dp)
-                .height(240.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(track)
-                .pointerInput(level) {
-                    trackHeight = size.height.toFloat()
-                    detectTapGestures { pick(it.y) }
-                }
-                .pointerInput(level) {
-                    trackHeight = size.height.toFloat()
-                    detectVerticalDragGestures { change, _ -> pick(change.position.y) }
+                .width(64.dp)
+                .height(SLIDER_HEIGHT)
+                .clip(RoundedCornerShape(22.dp))
+                .background(fg.copy(alpha = 0.12f))
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val height = size.height.toFloat()
+                        follow(down.position.y, height)
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.pressed) {
+                                change.consume()
+                                follow(change.position.y, height)
+                            }
+                        } while (change.pressed)
+                        dragFraction = null
+                    }
                 },
             contentAlignment = Alignment.BottomCenter,
         ) {
@@ -178,7 +200,7 @@ private fun FolioSingSlider(level: Int, onLevel: (Int) -> Unit, accent: Color, i
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 240.dp / steps)
+                    .padding(top = SLIDER_HEIGHT / steps)
                     .fillMaxWidth()
                     .height(2.dp)
                     .background(fg.copy(alpha = 0.35f)),
@@ -192,3 +214,6 @@ private fun FolioSingSlider(level: Int, onLevel: (Int) -> Unit, accent: Color, i
         )
     }
 }
+
+private const val FULL_LEVEL = 100
+private val SLIDER_HEIGHT = 260.dp
