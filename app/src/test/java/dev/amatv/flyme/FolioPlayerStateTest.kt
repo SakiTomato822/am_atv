@@ -555,6 +555,32 @@ class FolioPlayerStateTest {
     }
 
     @Test
+    fun wideTitleFollowsTheCoverBehindItWhileTheButtonsFollowTheTheme() {
+        fun darkTitle(tier: FolioTier, light: Boolean, luma: Float?, style: LyricBackgroundStyle = LyricBackgroundStyle.Soak) =
+            resolveHeaderTitleUseDarkInk(tier, style, FolioPlayerDisplayState.Poster, light, luma, headerUsesDarkInk = light)
+        for (tier in listOf(FolioTier.Wide, FolioTier.Ultrawide, FolioTier.Short)) {
+            assertFalse(darkTitle(tier, light = true, luma = 0.05f))
+            assertTrue(darkTitle(tier, light = true, luma = 0.60f))
+            assertTrue(darkTitle(tier, light = false, luma = 0.90f))
+            assertFalse(darkTitle(tier, light = false, luma = 0.30f))
+        }
+        // No cover behind the title, or its brightness unknown: same ink as the buttons.
+        assertTrue(darkTitle(FolioTier.Wide, light = true, luma = 0.05f, style = LyricBackgroundStyle.Flow))
+        assertTrue(darkTitle(FolioTier.Wide, light = true, luma = null))
+        assertFalse(darkTitle(FolioTier.Narrow, light = false, luma = 0.90f))
+    }
+
+    @Test
+    fun titleAreaLuminanceReadsOnlyTheTopLeftOfTheCover() {
+        val white = 0xFFFFFFFF.toInt()
+        val black = 0xFF000000.toInt()
+        val brightCorner = IntArray(400) { i -> if (i / 20 < 3 && i % 20 < 12) white else black }
+        assertEquals(1f, computeTitleAreaLuminance(brightCorner, 20, 20), 0.001f)
+        val darkCorner = IntArray(400) { i -> if (i / 20 < 3 && i % 20 < 12) black else white }
+        assertEquals(0f, computeTitleAreaLuminance(darkCorner, 20, 20), 0.001f)
+    }
+
+    @Test
     fun motionTokensFollowH5TimingAndReducedMotion() {
         assertEquals(280, FolioPlayerMotionTokens.CTL_OPACITY_MS)
         assertEquals(320, FolioPlayerMotionTokens.CTL_TRANSLATE_MS)

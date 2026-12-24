@@ -165,6 +165,7 @@ internal fun FolioPlayerHeader(
     track: Track,
     tierSpec: FolioPlayerTierSpec,
     headerColors: HeaderColorScheme,
+    titleColors: HeaderColorScheme,
     favoriteAccent: Color,
     showHeaderTitle: Boolean,
     controlsExpanded: Boolean,
@@ -246,7 +247,7 @@ internal fun FolioPlayerHeader(
                 icon = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = stringResource(R.string.folio_player_close),
                 size = tierSpec.pib,
-                iconTint = headerTint,
+                iconTint = headerActionTint(isPosterMode, accentColor, titleColors.fg),
                 bg = Color.Transparent,
                 border = Color.Transparent,
                 onClick = onClose,
@@ -260,7 +261,7 @@ internal fun FolioPlayerHeader(
                     ) {
                         FolioMarqueeTrackTitle(
                             track = track,
-                            color = headerColors.fg,
+                            color = titleColors.fg,
                             fontFamily = fontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 16.sp,
@@ -269,11 +270,11 @@ internal fun FolioPlayerHeader(
                         FolioExpandedSubtitle(
                             artist = track.artist,
                             album = track.album,
-                            color = headerColors.fg2,
+                            color = titleColors.fg2,
                             fontSize = 13.sp,
                             onOpenArtist = onOpenArtist,
                             onOpenAlbum = onOpenAlbum,
-                            isLight = headerGlassLight,
+                            isLight = titleColors.fg != Color.White,
                             resetKey = track.id,
                         )
                     }
@@ -288,7 +289,7 @@ internal fun FolioPlayerHeader(
                             .clip(RoundedCornerShape(10.dp))
                             .folioPressable(
                                 enabled = !controlsExpanded,
-                                isLight = headerGlassLight,
+                                isLight = titleColors.fg != Color.White,
                                 role = Role.Button,
                                 onClick = onExpandControls,
                             )
@@ -316,7 +317,7 @@ internal fun FolioPlayerHeader(
                             if (isLarge) {
                                 FolioTrackTitle(
                                     track = track,
-                                    color = headerColors.fg,
+                                    color = titleColors.fg,
                                     fontFamily = fontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 24.sp,
@@ -327,7 +328,7 @@ internal fun FolioPlayerHeader(
                             } else {
                                 FolioMarqueeTrackTitle(
                                     track = track,
-                                    color = headerColors.fg,
+                                    color = titleColors.fg,
                                     fontFamily = fontFamily,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 17.sp,
@@ -338,7 +339,7 @@ internal fun FolioPlayerHeader(
                             if (subtitle.isNotEmpty()) {
                                 FolioMarqueeText(
                                     text = subtitle,
-                                    color = headerColors.fg2,
+                                    color = titleColors.fg2,
                                     fontFamily = fontFamily,
                                     fontSize = if (isLarge) 15.sp else 13.5.sp,
                                     resetKey = track.id,
