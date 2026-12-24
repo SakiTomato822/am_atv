@@ -645,7 +645,7 @@ internal fun FolioNowPlayingSurface(
     val displayedTrack = trackSwitchState.displayedTrack
     val artwork = rememberArtworkPaletteResult(displayedTrack.artworkUrl, displayedTrack.palette)
     val artworkPalette = artwork.colors
-    val topStripLuminance = if (!lowPerformance ||
+    val topLuminance = if (!lowPerformance ||
         showSoakArtworkStage(tierSpec.tier, effectiveStyle, displayState)
     ) {
         rememberArtworkTopLuminance(displayedTrack.artworkUrl, displayedTrack.palette)
@@ -656,16 +656,25 @@ internal fun FolioNowPlayingSurface(
     val duetAccentColor = remember(artworkPalette, baseColor, isLight) {
         selectDuetAccentColor(artworkPalette, baseColor, isLight)
     }
-    val headerColors = remember(tierSpec.tier, effectiveStyle, displayState, isLight, topStripLuminance) {
-        val useDarkInk = resolveHeaderUseDarkInk(
+    val useDarkHeaderInk = remember(tierSpec.tier, effectiveStyle, displayState, isLight, topLuminance) {
+        resolveHeaderUseDarkInk(
             tier = tierSpec.tier,
             style = effectiveStyle,
             displayState = displayState,
             themeIsLight = isLight,
-            topStripLuminance = topStripLuminance,
+            topStripLuminance = topLuminance?.strip,
         )
-        resolveHeaderColorScheme(useDarkInk)
     }
+    val useDarkTitleInk = resolveHeaderTitleUseDarkInk(
+        tier = tierSpec.tier,
+        style = effectiveStyle,
+        displayState = displayState,
+        themeIsLight = isLight,
+        titleAreaLuminance = topLuminance?.titleArea,
+        headerUsesDarkInk = useDarkHeaderInk,
+    )
+    val headerColors = remember(useDarkHeaderInk) { resolveHeaderColorScheme(useDarkHeaderInk) }
+    val titleColors = remember(useDarkTitleInk) { resolveHeaderColorScheme(useDarkTitleInk) }
     val fg = if (isLight) Color(0xFF16141B) else Color.White
     val fg2 = if (isLight) Color(0xFF16141B).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.68f)
     val controlAccent = rememberFolioControlAccent(
@@ -737,7 +746,7 @@ internal fun FolioNowPlayingSurface(
                 // put a bright shape right under the title.
                 val scrimColor = resolvePosterTopScrimColor(
                     isLight = isLight,
-                    useDarkHeaderInk = headerColors.fg != Color.White,
+                    useDarkHeaderInk = useDarkTitleInk,
                     lightBaseColor = baseColor,
                     darkBgColor = palette.bg,
                 )
@@ -804,6 +813,7 @@ internal fun FolioNowPlayingSurface(
                         duetAccentColor = duetAccentColor,
                         accent = accent,
                         headerColors = headerColors,
+                        titleColors = titleColors,
                         isFavorite = isFavorite,
                         isInLibrary = isInLibrary,
                         favoriteInProgress = favoriteInProgress,
@@ -849,6 +859,7 @@ internal fun FolioNowPlayingSurface(
                             track = displayedTrack,
                             tierSpec = tierSpec,
                             headerColors = headerColors,
+                            titleColors = titleColors,
                             favoriteAccent = accent,
                             showHeaderTitle = showHeaderTitle(tierSpec.tier, controlsExpanded, displayState),
                             controlsExpanded = controlsExpanded,
@@ -1691,6 +1702,7 @@ private fun ShortPlayerLayout(
     duetAccentColor: Color,
     accent: Color,
     headerColors: HeaderColorScheme,
+    titleColors: HeaderColorScheme,
     isFavorite: Boolean,
     isInLibrary: Boolean,
     favoriteInProgress: Boolean,
@@ -1945,6 +1957,7 @@ private fun ShortPlayerLayout(
                 track = track,
                 tierSpec = tierSpec,
                 headerColors = headerColors,
+                titleColors = titleColors,
                 favoriteAccent = accent,
                 showHeaderTitle = false,
                 controlsExpanded = controlsExpanded,
@@ -2524,20 +2537,23 @@ private fun rememberFolioPullDownToClose(onClose: () -> Unit): FolioPullDownToCl
     }
 }
 
-private val topStripLumaCache = android.util.LruCache<String, Float>(64)
+/** The cover's brightness across its whole top [strip], and behind the top-left title only ([titleArea]). */
+private data class ArtworkTopLuminance(val strip: Float, val titleArea: Float)
+
+private val topLumaCache = android.util.LruCache<String, ArtworkTopLuminance>(64)
 
 @Composable
-private fun rememberArtworkTopLuminance(url: String?, fallback: List<Color>): Float? {
+private fun rememberArtworkTopLuminance(url: String?, fallback: List<Color>): ArtworkTopLuminance? {
     val context = LocalContext.current.applicationContext
     val fallbackLuma = remember(fallback) {
-        if (fallback.isEmpty()) null else relativeLuminance(fallback.first())
+        fallback.firstOrNull()?.let(::relativeLuminance)?.let { ArtworkTopLuminance(it, it) }
     }
-    return produceState(initialValue = url?.let(topStripLumaCache::get) ?: fallbackLuma, url, fallbackLuma) {
+    return produceState(initialValue = url?.let(topLumaCache::get) ?: fallbackLuma, url, fallbackLuma) {
         if (url == null || !url.startsWith("https://")) {
             value = fallbackLuma
             return@produceState
         }
-        topStripLumaCache.get(url)?.let { value = it; return@produceState }
+        topLumaCache.get(url)?.let { value = it; return@produceState }
         val request = ImageRequest.Builder(context)
             .data(url)
             .size(48)
@@ -2549,9 +2565,12 @@ private fun rememberArtworkTopLuminance(url: String?, fallback: List<Color>): Fl
             val bitmap = image.toBitmap()
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            computeTopStripLuminance(pixels, bitmap.width, bitmap.height)
+            ArtworkTopLuminance(
+                strip = computeTopStripLuminance(pixels, bitmap.width, bitmap.height),
+                titleArea = computeTitleAreaLuminance(pixels, bitmap.width, bitmap.height),
+            )
         }
-        topStripLumaCache.put(url, luma)
+        topLumaCache.put(url, luma)
         value = luma
     }.value
 }

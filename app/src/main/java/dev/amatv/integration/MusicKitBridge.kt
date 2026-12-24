@@ -96,8 +96,11 @@ class MusicKitBridge(
     private var requestedTrack: Track? = null
     @Volatile
     private var latestSnapshot: PlaybackSnapshot? = null
-    @Volatile
-    private var snapshotScheduled = false
+    /**
+     * The generation with a snapshot on its way, so requests coalesce. Kept per generation: one posted while
+     * [release] tears the old thread down is dropped with that thread, and must not block the next song's.
+     */
+    private val scheduledSnapshot = AtomicLong(0L)
     @Volatile private var pendingPlaybackError: String? = null
     @Volatile private var pendingFailureKind: PlaybackFailureKind? = null
     @Volatile private var desiredPlaying = false
@@ -257,7 +260,7 @@ class MusicKitBridge(
         if (rebuilding) {
             transition?.mark(GaplessStage.Rebuild, SystemClock.elapsedRealtime())
             if (nativeQueueEdited) Log.i(TAG, "Rebuilding controller after a gapless queue edit")
-            release(awaitCleanup = true)
+            release()
         }
         nativeQueueEdited = false
         val generation = prepareGeneration.incrementAndGet()
@@ -755,15 +758,9 @@ class MusicKitBridge(
     fun playbackSnapshot(): PlaybackSnapshot? = latestSnapshot
 
     @Synchronized
-    /**
-     * [awaitCleanup] holds the caller until the old controller has let go: MusicKit shares one audio renderer
-     * between controllers, and a new controller that starts while the old one is still pausing can leave that
-     * renderer wedged with no song ever loading again (car log, 2026-12-11).
-     */
-    fun release(awaitCleanup: Boolean = false) {
+    fun release() {
         prepareGeneration.incrementAndGet()
         stopPlaybackPolls()
-        snapshotScheduled = false
         playingTrace = null
         lookaheadTrace = null
         nativeSongQueue.clearAppend()
@@ -790,16 +787,7 @@ class MusicKitBridge(
             oldThread?.quitSafely()
             Unit
         }
-        if (awaitCleanup) {
-            val done = java.util.concurrent.CountDownLatch(1)
-            if (oldHandler == null || oldHandler.looper.isCurrentThread || !oldHandler.post { cleanup(); done.countDown() }) {
-                cleanup()
-            } else if (!done.await(CLEANUP_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                Log.w(TAG, "Old controller still releasing after ${CLEANUP_WAIT_MS} ms; starting the new one anyway")
-            }
-        } else if (oldHandler == null || !oldHandler.post(cleanup)) {
-            cleanup()
-        }
+        if (oldHandler == null || !oldHandler.post(cleanup)) cleanup()
         controllerListener = null
         controller = null
         latestSnapshot = null
@@ -1048,11 +1036,10 @@ class MusicKitBridge(
     }
 
     private fun dispatchSnapshot() {
-        if (playbackListener == null || snapshotScheduled) return
-        snapshotScheduled = true
         val generation = prepareGeneration.get()
+        if (playbackListener == null || scheduledSnapshot.getAndSet(generation) == generation) return
         val readAndDeliver: () -> Unit = readAndDeliver@{
-            snapshotScheduled = false
+            scheduledSnapshot.compareAndSet(generation, 0L)
             val snapshot = synchronized(this) {
                 if (generation != prepareGeneration.get() || generation != activeGeneration) return@readAndDeliver
                 controller?.let { readSnapshot(it, generation) }
@@ -1482,7 +1469,6 @@ class MusicKitBridge(
     }.isSuccess
 
     private companion object Constants {
-        const val CLEANUP_WAIT_MS = 2_000L
         const val AUTH_FACTORY = "com.apple.android.sdk.authentication.AuthenticationFactory"
         const val TOKEN_PROVIDER = "com.apple.android.sdk.authentication.TokenProvider"
         const val PLAYER_FACTORY =

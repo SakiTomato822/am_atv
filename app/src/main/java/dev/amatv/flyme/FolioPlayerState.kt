@@ -1020,6 +1020,41 @@ fun resolveHeaderUseDarkInk(
     return themeIsLight
 }
 
+/**
+ * Average relative luminance of the artwork behind the top-left title when Soak paints the cover down
+ * the left side: the title's own rows and columns, not the whole top strip.
+ */
+fun computeTitleAreaLuminance(pixels: IntArray, width: Int, height: Int): Float {
+    if (width <= 0 || height <= 0) return 0f
+    val rows = max(1, (height * 0.15f).roundToInt()).coerceAtMost(height)
+    val left = (width * 0.08f).toInt()
+    val right = (width * 0.60f).roundToInt().coerceIn(left + 1, width)
+    val area = IntArray(rows * (right - left)) { i -> pixels[(i / (right - left)) * width + left + i % (right - left)] }
+    return computeTopStripLuminance(area, right - left, rows, topFraction = 1f)
+}
+
+/**
+ * Ink for the title and close button. On the tiers where Soak puts the cover down the left side
+ * (Wide, Ultrawide, Short) they sit on the artwork while the buttons on the right sit on the theme
+ * surface, so they pick their own ink: white wherever it keeps 3:1 over the cover as drawn, dark elsewhere.
+ */
+fun resolveHeaderTitleUseDarkInk(
+    tier: FolioTier,
+    style: LyricBackgroundStyle,
+    displayState: FolioPlayerDisplayState,
+    themeIsLight: Boolean,
+    titleAreaLuminance: Float?,
+    headerUsesDarkInk: Boolean,
+): Boolean {
+    val coverOnTheLeft = showSoakArtworkStage(tier, style, displayState) &&
+        tier != FolioTier.Narrow && tier != FolioTier.Medium
+    if (!coverOnTheLeft || titleAreaLuminance == null) return headerUsesDarkInk
+    // The dark theme's veil and top scrim leave about 0.69 of the cover's brightness here; the light veil adds 10% white.
+    val gray = titleAreaLuminance.coerceIn(0f, 1f).pow(1f / 2.2f)
+    val drawn = (if (themeIsLight) gray * 0.90f + 0.10f else gray * 0.69f).pow(2.2f)
+    return 1.05f / (drawn + 0.05f) < 3f
+}
+
 fun resolveHeaderColorScheme(useDarkInk: Boolean): HeaderColorScheme = if (useDarkInk) {
     val fg = Color(0xFF16141B)
     HeaderColorScheme(
@@ -1214,7 +1249,8 @@ fun computeAnchorTransformOrigin(
 
 /**
  * Selects the Poster header scrim color so Light mode never paints a dark scrim over the status
- * bar, using [lightBaseColor] over bright cover art and omitting milky haze over dark covers.
+ * bar, using [lightBaseColor] over bright cover art and omitting milky haze over dark covers. Dark mode
+ * likewise omits its dark scrim under dark ink.
  */
 fun resolvePosterTopScrimColor(
     isLight: Boolean,
@@ -1224,7 +1260,7 @@ fun resolvePosterTopScrimColor(
 ): Color = if (isLight) {
     if (useDarkHeaderInk) lightBaseColor else Color.Transparent
 } else {
-    darkBgColor
+    if (useDarkHeaderInk) Color.Transparent else darkBgColor
 }
 
 /**
